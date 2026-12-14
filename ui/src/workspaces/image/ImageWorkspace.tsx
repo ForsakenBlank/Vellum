@@ -2,6 +2,7 @@ import { Grid3x3, Magnet, PanelTop, Settings2, SquareDashed } from "lucide-react
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DocumentInfo } from "../../bindings/DocumentInfo";
+import type { FilterPreview } from "../../bindings/FilterPreview";
 import type { ImageState } from "../../bindings/ImageState";
 import type { PreviewRequest } from "../../bindings/PreviewRequest";
 import { IconButton } from "../../components/Button";
@@ -10,9 +11,13 @@ import { GpuViewport } from "../../components/viewport/GpuViewport";
 import type { ViewportApi } from "../../components/viewport/tool";
 import { ipc } from "../../lib/ipc";
 import { levelForZoom } from "../../lib/viewport/camera";
-import { registerUiHandlers } from "../../state/commands";
+import { registerUiHandlers, runCommand } from "../../state/commands";
 import { useDocuments } from "../../state/documents";
 import { useUi } from "../../state/ui";
+import { AdjustmentsPanel } from "./adjust/AdjustmentsPanel";
+import { CameraRawDialog } from "./adjust/CameraRawDialog";
+import { useCatalogue } from "./adjust/catalogue";
+import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { makeSnapper, withAids } from "./aids";
 import { ColorRangeDialog, ModifyDialog, type ModifyOp } from "./dialogs";
 import { type Thumb, cycle, findLayer, parseThumbnails, stepHardness, stepSize } from "./geometry";
@@ -72,6 +77,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const [maskView, setMaskView] = useState<number | null>(null);
   const [view, setView] = useState<ViewportApi | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
+  const [cameraRaw, setCameraRaw] = useState(false);
+  const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
+  const catalogue = useCatalogue();
   const aids = useAids();
   const transform = useSessions((s) => (s.transform?.doc === id ? s.transform : null));
   const crop = useSessions((s) => (s.crop?.doc === id ? s.crop : null));
@@ -147,10 +155,10 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         transform && transform.target === "layer"
           ? { target: transform.target, spec: transformSpec(transform) }
           : null,
-      filter: null,
+      filter: filterPreview,
     });
     view?.redraw();
-  }, [sendPreview, maskView, transform, view]);
+  }, [sendPreview, maskView, transform, view, filterPreview]);
 
   // the crop box follows the canvas, and leaves with the crop tool
   const cropKind = tools.cropKind;
@@ -453,6 +461,37 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       "image.layer.add_mask": () => {
         run("image.mask.add", { reveal: true });
       },
+      "image.adjustments": () => {
+        const panel = document.getElementById("adjustments-panel");
+        panel?.scrollIntoView({ block: "nearest" });
+        panel?.querySelector<HTMLElement>("button")?.focus();
+      },
+      "image.auto_tone": () => {
+        run("image.adjustment.add", { derive: { auto: "tone" } });
+      },
+      "image.auto_contrast": () => {
+        run("image.adjustment.add", { derive: { auto: "contrast" } });
+      },
+      "image.auto_color": () => {
+        run("image.adjustment.add", { derive: { auto: "color" } });
+      },
+      "image.equalize": () => {
+        run("image.adjustment.add", { derive: "equalize" });
+      },
+      "image.enhance": () => {
+        run("image.adjustment.add", { derive: "enhance" });
+      },
+      "image.camera_raw": () => {
+        const layer = active();
+        if (!layer || layer.group || layer.adjustment || layer.fillLayer) {
+          info(
+            "Pick a layer with pixels",
+            "Camera Raw works on one layer. Pick a picture, text or shape layer first.",
+          );
+          return;
+        }
+        setCameraRaw(true);
+      },
     });
   }, [run, view, id, fail]);
 
@@ -597,28 +636,60 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
             </p>
           </div>
         </div>
-        <aside
-          aria-label="Image panels"
-          className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel"
-        >
-          <Navigator
+        {cameraRaw && active && catalogue ? (
+          <CameraRawDialog
+            key={active.id}
             doc={id}
-            width={state.width}
-            height={state.height}
-            revision={state}
-            view={view}
-          />
-          <ColorPanel />
-          <LayersPanel
-            doc={id}
-            state={state}
-            thumbs={thumbs}
+            layer={active}
+            catalogue={catalogue}
             fail={fail}
-            maskView={maskView}
-            setMaskView={setMaskView}
+            onPreview={setFilterPreview}
+            onClose={() => {
+              setCameraRaw(false);
+            }}
           />
-          <ChannelsPanel doc={id} state={state} fail={fail} />
-        </aside>
+        ) : (
+          <aside
+            aria-label="Image panels"
+            className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel"
+          >
+            <Navigator
+              doc={id}
+              width={state.width}
+              height={state.height}
+              revision={state}
+              view={view}
+            />
+            <ColorPanel />
+            <AdjustmentsPanel
+              doc={id}
+              catalogue={catalogue}
+              fail={fail}
+              onCameraRaw={() => {
+                void runCommand("image.camera_raw");
+              }}
+            />
+            {active?.adjustment && catalogue && (
+              <PropertiesPanel
+                key={active.id}
+                doc={id}
+                state={state}
+                layer={active}
+                catalogue={catalogue}
+                fail={fail}
+              />
+            )}
+            <LayersPanel
+              doc={id}
+              state={state}
+              thumbs={thumbs}
+              fail={fail}
+              maskView={maskView}
+              setMaskView={setMaskView}
+            />
+            <ChannelsPanel doc={id} state={state} fail={fail} />
+          </aside>
+        )}
       </div>
       <ModifyDialog
         key={modify ?? "none"}

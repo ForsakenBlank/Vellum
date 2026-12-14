@@ -70,7 +70,8 @@ export function digitsFor(step: number): number {
 
 /** keeps a number inside a float or int control and on its step */
 export function fitNumber(kind: ParamKind, value: number): number {
-  if (!Number.isFinite(value)) return kind.type === "float" || kind.type === "int" ? kind.default : 0;
+  if (!Number.isFinite(value))
+    return kind.type === "float" || kind.type === "int" ? kind.default : 0;
   if (kind.type === "int") return Math.min(kind.max, Math.max(kind.min, Math.round(value)));
   if (kind.type !== "float") return value;
   const clamped = Math.min(kind.max, Math.max(kind.min, value));
@@ -107,9 +108,7 @@ export function sectionsFor(
   const used = new Set<string>();
   const out: Section[] = [];
   for (const part of layout) {
-    const list = part.ids
-      .map((id) => byId.get(id))
-      .filter((c): c is Control => c !== undefined);
+    const list = part.ids.map((id) => byId.get(id)).filter((c): c is Control => c !== undefined);
     list.forEach((c) => used.add(c.id));
     if (list.length > 0) out.push({ title: part.title, controls: list });
   }

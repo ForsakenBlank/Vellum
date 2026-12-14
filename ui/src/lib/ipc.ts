@@ -15,6 +15,7 @@ import type { ExportOptions } from "../bindings/ExportOptions";
 import type { DocumentState } from "../bindings/DocumentState";
 import type { EngineStatus } from "../bindings/EngineStatus";
 import type { GifFramesView } from "../bindings/GifFramesView";
+import type { Histogram } from "../bindings/Histogram";
 import type { HistoryView } from "../bindings/HistoryView";
 import type { JobId } from "../bindings/JobId";
 import type { JobPriority } from "../bindings/JobPriority";
@@ -24,7 +25,9 @@ import type { Keymap } from "../bindings/Keymap";
 import type { MediaAsset } from "../bindings/MediaAsset";
 import type { MediaCapabilities } from "../bindings/MediaCapabilities";
 import type { MediaInfo } from "../bindings/MediaInfo";
+import type { LutTable } from "../bindings/LutTable";
 import type { NewImage } from "../bindings/NewImage";
+import type { NodeCatalogue } from "../bindings/NodeCatalogue";
 import type { PreviewRequest } from "../bindings/PreviewRequest";
 import type { TransformRequest } from "../bindings/TransformRequest";
 import type { TransformTarget } from "../bindings/TransformTarget";
@@ -171,4 +174,9 @@ export const ipc = {
     invoke<null>("image_transform", { document, request }),
   imageExport: (document: string, path: string, options: ExportOptions) =>
     invoke<JobId>("image_export", { document, path, options }),
+  // phase 6: what the adjustment, filter and style panels list
+  imageCatalogue: () => invoke<NodeCatalogue>("image_catalogue"),
+  imageHistogram: (document: string, layer: number | null) =>
+    invoke<Histogram>("image_histogram", { document, layer }),
+  imageLook: (name: string) => invoke<LutTable>("image_look", { name }),
 };

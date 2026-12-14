@@ -78,6 +78,7 @@ export function MenuBar() {
   const settings = useSettings((s) => s.settings);
   const look = settings?.appearance;
   const layout = currentLayout(settings);
+  const isImage = doc?.docType === "image";
 
   return (
     <Menubar.Root aria-label="Menu" className="flex items-center gap-0.5">
@@ -194,6 +195,20 @@ export function MenuBar() {
             </Sub>
           </>
         )}
+      </Menu>
+
+      <Menu label="Image">
+        <Item kind="image.adjustments" disabled={!isImage} />
+        <Item kind="image.camera_raw" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.auto_tone" disabled={!isImage} />
+        <Item kind="image.auto_contrast" disabled={!isImage} />
+        <Item kind="image.auto_color" disabled={!isImage} />
+        <Item kind="image.equalize" disabled={!isImage} />
+        <Item kind="image.enhance" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.image_size" disabled={!isImage} />
+        <Item kind="image.canvas_size" disabled={!isImage} />
       </Menu>
 
       <Menu label="Window">
