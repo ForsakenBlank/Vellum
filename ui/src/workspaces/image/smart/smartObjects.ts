@@ -20,7 +20,8 @@ async function pickPicture(title: string): Promise<string | null> {
     title,
     filters: [{ name: "Pictures", extensions: PICTURE_EXTENSIONS }],
   });
-  return typeof picked === "string" ? picked : null;
+  const first: unknown = Array.isArray(picked) ? picked[0] : picked;
+  return typeof first === "string" ? first : null;
 }
 
 /** asks for a picture and places it as a smart object, embedded or linked to the file */

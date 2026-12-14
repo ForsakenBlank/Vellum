@@ -110,6 +110,9 @@ export function MenuBar() {
           </Sub>
         )}
         <Separator />
+        <Item kind="image.place_embedded" disabled={!isImage} />
+        <Item kind="image.place_linked" disabled={!isImage} />
+        <Separator />
         <Item kind="file.save" disabled={!doc} />
         <Item kind="file.close" disabled={!doc} />
       </Menu>
@@ -209,6 +212,20 @@ export function MenuBar() {
         <Separator />
         <Item kind="image.image_size" disabled={!isImage} />
         <Item kind="image.canvas_size" disabled={!isImage} />
+      </Menu>
+
+      <Menu label="Layer">
+        <Item kind="image.smart.convert" disabled={!isImage} />
+        <Item kind="image.smart.edit_contents" disabled={!isImage} />
+        <Item kind="image.smart.update" disabled={!isImage} />
+        <Item kind="image.smart.relink" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.layer.rasterize" disabled={!isImage} />
+      </Menu>
+
+      <Menu label="Filter">
+        <Item kind="image.filter_gallery" disabled={!isImage} />
+        <Item kind="image.camera_raw" disabled={!isImage} />
       </Menu>
 
       <Menu label="Window">

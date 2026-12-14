@@ -42,6 +42,8 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     sealed: boolean;
     /** the picture of an image document, in the shape of rust's ImageState */
     image?: Json;
+    /** set on an "edit contents" document: the smart object saving it updates */
+    contentsOf?: { doc: string; layer: number };
   }
   interface Session {
     cleanExit: boolean;
@@ -497,6 +499,14 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         break;
       case "file.save":
         if (!doc) return { uiActions: [], message: "Open a document to save it" };
+        if (doc.contentsOf) {
+          const parent = docs().find((d) => d.id === doc.contentsOf?.doc);
+          if (!parent) throw new Error("The document these contents came from is closed.");
+          imageHandlers()["image_command"]?.({
+            document: parent.id,
+            record: { kind: "image.smart.replace", params: { id: doc.contentsOf.layer } },
+          });
+        }
         doc.saved = doc.at;
         doc.sealed = true;
         changed(doc);
@@ -781,11 +791,11 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     artboard: null,
     ...extra,
   });
-  const imageStep = (doc: Doc, name: string, kind: string, state: Json) => {
+  const imageStep = (doc: Doc, name: string, kind: string, state: Json, slider = false) => {
     const now = current(doc);
     const merge =
       !doc.sealed &&
-      kind === "image.adjustment.set" &&
+      (kind === "image.adjustment.set" || (kind === "image.smart.filter.set" && slider)) &&
       now.kind === kind &&
       doc.at === doc.steps.length - 1;
     doc.image = state;
@@ -799,37 +809,57 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     doc.sealed = false;
     changed(doc);
   };
+  const makeImageDoc = (title: string, window: string, extra: Partial<Doc> = {}): Doc => {
+    const doc = newDoc({ workspace: "image", window, ...extra }, title);
+    doc.image = {
+      kind: "image",
+      format: 1,
+      title,
+      width: VIEW_W,
+      height: VIEW_H,
+      depth: "u8",
+      resolution: 72,
+      profile: null,
+      profileFile: null,
+      layers: [imageLayer(1, "Background")],
+      active: 1,
+      target: "pixels",
+      selection: null,
+      selectionBounds: null,
+      lastSelection: null,
+      channels: [],
+      quickMask: false,
+      guides: [],
+      paths: [],
+      nextId: 2,
+      loading: null,
+    };
+    doc.steps[0] = { ...current(doc), options: { image: structuredClone(doc.image) } };
+    changed(doc);
+    return doc;
+  };
+  const smartState = (extra: Json = {}): Json => ({
+    source: { file: "pixels/smart.bin", fill: 0 },
+    width: VIEW_W,
+    height: VIEW_H,
+    transform: [1, 0, 0, 1, 0, 0],
+    linked: null,
+    filters: [],
+    filtersVisible: true,
+    filterMask: null,
+    nextFilter: 1,
+    ...extra,
+  });
+  type FilterRow = { id: number; entry: string; kind: string; params: Json; visible: boolean };
+  const galleryEntry = (id: unknown) =>
+    (
+      catalogue as { filters: { id: string; title: string; kind: string; params: Json }[] }
+    ).filters.find((f) => f.id === id);
   const imageHandlers = (): Record<string, (args: Json) => unknown> => ({
     image_new: (args) => {
       const spec = args.spec as { title: string | null };
       const title = spec.title?.trim() || "Untitled";
-      const doc = newDoc({ workspace: "image", window: String(args.window) }, title);
-      doc.image = {
-        kind: "image",
-        format: 1,
-        title,
-        width: VIEW_W,
-        height: VIEW_H,
-        depth: "u8",
-        resolution: 72,
-        profile: null,
-        profileFile: null,
-        layers: [imageLayer(1, "Background")],
-        active: 1,
-        target: "pixels",
-        selection: null,
-        selectionBounds: null,
-        lastSelection: null,
-        channels: [],
-        quickMask: false,
-        guides: [],
-        paths: [],
-        nextId: 2,
-        loading: null,
-      };
-      doc.steps[0] = { ...current(doc), options: { image: structuredClone(doc.image) } };
-      changed(doc);
-      return info(doc);
+      return info(makeImageDoc(title, String(args.window)));
     },
     image_catalogue: () => catalogue,
     image_histogram: () => {
@@ -849,6 +879,66 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       return null;
     },
     image_thumbnails: () => new ArrayBuffer(0),
+    image_filter_thumbnails: (args) => {
+      // a flat 8 by 8 swatch for each filter, a different grey for each
+      const filters = args.filters as { entry: string }[];
+      const buffer = new ArrayBuffer(filters.length * (8 + 8 * 8 * 4));
+      const view = new DataView(buffer);
+      filters.forEach((_, i) => {
+        const at = i * (8 + 8 * 8 * 4);
+        view.setUint32(at, 8, true);
+        view.setUint32(at + 4, 8, true);
+        new Uint8Array(buffer, at + 8, 8 * 8 * 4).fill(60 + ((i * 17) % 160));
+      });
+      fake.thumbnailAsks.push(filters.map((f) => f.entry));
+      return buffer;
+    },
+    image_missing_links: (args) => {
+      const doc = findDoc(args.document);
+      const layers = ((doc.image as { layers: Json[] } | undefined)?.layers ?? []) as {
+        id: number;
+        smart: { linked: string | null } | null;
+      }[];
+      return layers
+        .filter((l) => l.smart?.linked && fake.missingFiles.includes(l.smart.linked))
+        .map((l) => l.id);
+    },
+    image_place: (args) => {
+      const doc = findDoc(args.document);
+      const image = structuredClone(doc.image ?? {}) as {
+        layers: Json[];
+        active: number;
+        nextId: number;
+      };
+      const path = String(args.path);
+      const name = (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
+      const layer = imageLayer(image.nextId++, name, {
+        smart: smartState({ linked: args.linked ? path : null }),
+      });
+      image.layers.push(layer);
+      image.active = layer.id as number;
+      imageStep(doc, "Place", "image.smart.place", image);
+      fake.imageCommands.push({ kind: "image_place", params: { path, linked: args.linked } });
+      return 1;
+    },
+    image_open_contents: (args) => {
+      const parent = findDoc(args.document);
+      const layers = (parent.image as { layers: { id: number; name: string }[] }).layers;
+      const layer = layers.find((l) => l.id === args.layer);
+      if (!layer) throw new Error("That layer is gone.");
+      const known = docs().find(
+        (d) => d.contentsOf?.doc === parent.id && d.contentsOf.layer === layer.id,
+      );
+      if (known) return info(known);
+      const inner = makeImageDoc(`${layer.name} contents`, String(args.window), {
+        contentsOf: { doc: parent.id, layer: layer.id },
+      });
+      fake.imageCommands.push({
+        kind: "image_open_contents",
+        params: { document: parent.id, layer: layer.id },
+      });
+      return info(inner);
+    },
     image_command: (args) => {
       const doc = findDoc(args.document);
       const record = args.record as { kind: string; params: Json };
@@ -878,6 +968,90 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
           ? (params.params as Json)
           : { ...adjustment.params, ...(params.params as Json) };
         imageStep(doc, "Change adjustment", record.kind, image);
+      } else if (record.kind === "image.layer.select") {
+        image.active = params.id as number;
+        (image as unknown as { target: string }).target =
+          typeof params.target === "string" ? params.target : "pixels";
+        doc.image = image;
+        changed(doc);
+      } else if (record.kind === "image.layer.props") {
+        const layer = image.layers.find((l) => l.id === params.id);
+        if (!layer) throw new Error("That layer is gone.");
+        Object.assign(layer, { ...params, id: layer.id });
+        imageStep(doc, "Change layer", record.kind, image);
+      } else if (record.kind === "image.smart.convert") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        if (!layer) throw new Error("Pick a layer first.");
+        if (layer.smart) throw new Error(`${String(layer.name)} is already a smart object.`);
+        layer.smart = smartState();
+        imageStep(doc, "Convert to smart object", record.kind, image);
+      } else if (record.kind === "image.layer.rasterize") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        if (!layer) throw new Error("Pick a layer first.");
+        layer.smart = null;
+        imageStep(doc, "Rasterize layer", record.kind, image);
+      } else if (record.kind === "image.filter.apply" || record.kind === "image.smart.filter.add") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        const entry = galleryEntry(params.entry);
+        if (!layer || !entry) throw new Error("Vellum has no filter called that.");
+        const title = entry.title;
+        const object = layer.smart as { filters: FilterRow[]; nextFilter: number } | null;
+        if (!object) {
+          if (record.kind === "image.smart.filter.add") {
+            throw new Error(`${String(layer.name)} is not a smart object. Convert it first.`);
+          }
+          imageStep(doc, title, record.kind, image);
+        } else {
+          object.filters.push({
+            id: object.nextFilter++,
+            entry: entry.id,
+            kind: entry.kind,
+            params: { ...entry.params, ...(params.params as Json) },
+            visible: true,
+            opacity: 1,
+            blend: "normal",
+          } as FilterRow);
+          (layer.smart as Json).filterMask ??= { file: "pixels/filter-mask.bin", fill: 1 };
+          imageStep(doc, title, record.kind, image);
+        }
+      } else if (record.kind === "image.smart.filter.set") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        const object = layer?.smart as
+          (Json & { filters: (FilterRow & Json)[]; filtersVisible: boolean }) | null | undefined;
+        if (!object) throw new Error("That layer is not a smart object.");
+        if (typeof params.allVisible === "boolean") object.filtersVisible = params.allVisible;
+        const at = object.filters.findIndex((f) => f.id === params.filter);
+        if (params.filter && at < 0) throw new Error("That filter is gone.");
+        let name = "Change smart filter";
+        if (at >= 0) {
+          const f = object.filters[at] as FilterRow & Json;
+          if (params.remove) {
+            object.filters.splice(at, 1);
+            if (object.filters.length === 0) object.filterMask = null;
+            name = "Remove smart filter";
+          } else {
+            f.params = { ...f.params, ...(params.params as Json | undefined) };
+            for (const key of ["visible", "opacity", "blend"]) {
+              if (params[key] !== undefined) f[key] = params[key];
+            }
+            if (typeof params.index === "number") {
+              object.filters.splice(at, 1);
+              object.filters.splice(Math.min(params.index, object.filters.length), 0, f);
+            }
+          }
+        }
+        imageStep(doc, name, record.kind, image, params.opacity !== undefined);
+      } else if (record.kind === "image.smart.filter_mask") {
+        image.active = (params.id ?? image.active) as number;
+        (image as unknown as { target: string }).target = "filterMask";
+        doc.image = image;
+        changed(doc);
+      } else if (record.kind === "image.smart.replace") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        const object = layer?.smart as { linked: string | null } | null | undefined;
+        if (!object) throw new Error("That layer is not a smart object.");
+        if (typeof params.path === "string" && object.linked) object.linked = params.path;
+        imageStep(doc, "Replace contents", record.kind, image);
       } else {
         throw new Error(`the e2e backend does not do ${record.kind}`);
       }
@@ -1142,6 +1316,10 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     },
     /** every preview request the window sent */
     imagePreviews: [] as unknown[],
+    /** the gallery entries each filter thumbnail request asked for */
+    thumbnailAsks: [] as string[][],
+    /** linked files that "do not exist", so their smart objects show as missing */
+    missingFiles: [] as string[],
     /** every image command the window sent, for tests to look at */
     imageCommands: [] as { kind: string; params: unknown }[],
     /** what the last "copy as file" put on the clipboard */

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, GripVertical, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { LayerState } from "../../../bindings/LayerState";
 import type { NodeCatalogue } from "../../../bindings/NodeCatalogue";
@@ -51,10 +51,6 @@ export function SmartFilterRows({
   const [drag, setDrag] = useState<{ from: number; over: number | null; above: boolean } | null>(
     null,
   );
-  const latest = useRef(drag);
-  useEffect(() => {
-    latest.current = drag;
-  });
   if (!smart || rows.length === 0) return null;
 
   const set = (filter: number, patch: Record<string, unknown>) => {
@@ -65,15 +61,14 @@ export function SmartFilterRows({
     if (e.button !== 0 || (e.target as HTMLElement).closest("button,input,select")) return;
     const startY = e.clientY;
     let dragging = false;
+    // kept here and not read back from state, so a quick release still lands where it was
+    let end: { over: number | null; above: boolean } = { over: null, above: true };
     const hit = (clientY: number) => {
       const items = document.querySelectorAll<HTMLElement>(`[data-sf-layer="${String(layer.id)}"]`);
       for (const el of items) {
         const r = el.getBoundingClientRect();
         if (clientY >= r.top && clientY < r.bottom) {
-          return {
-            over: Number(el.dataset.sfIndex),
-            above: (clientY - r.top) / r.height < 0.5,
-          };
+          return { over: Number(el.dataset.sfIndex), above: (clientY - r.top) / r.height < 0.5 };
         }
       }
       return null;
@@ -81,21 +76,17 @@ export function SmartFilterRows({
     const onMove = (m: PointerEvent) => {
       if (!dragging && Math.abs(m.clientY - startY) <= 4) return;
       dragging = true;
-      const at = hit(m.clientY);
-      setDrag({ from, over: at?.over ?? null, above: at?.above ?? true });
-    };
-    const finish = (apply: boolean) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      const end = latest.current;
-      setDrag(null);
-      if (!apply || !dragging || !end || end.over === null) return;
-      const to = dropPosition(end.from, end.over, end.above);
-      const moved = smart.filters[end.from];
-      if (to !== null && moved) set(moved.id, { index: to });
+      end = hit(m.clientY) ?? { over: null, above: true };
+      setDrag({ from, ...end });
     };
     const onUp = () => {
-      finish(true);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDrag(null);
+      if (!dragging || end.over === null) return;
+      const to = dropPosition(from, end.over, end.above);
+      const moved = smart.filters[from];
+      if (to !== null && moved) set(moved.id, { index: to });
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
