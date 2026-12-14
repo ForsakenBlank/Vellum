@@ -45,7 +45,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 4 | GPU render engine and colour | Done | Fable 5.2 (was) | max | 8% | 25% |
 | 5 | Image editor core | Done | Fable 5.2 (was) | xhigh | 8% | 33% |
 | 6a | Image tools: engine and document side | Done | Opus 5.5 | high | 2.4% | 35.4% |
-| 6b | Adjustments panel and Camera Raw | Not started | Sonnet 5.5 | high | 0.6% | 36% |
+| 6b | Adjustments panel and Camera Raw | Done | Sonnet 5.5 | high | 0.6% | 36% |
 | 6c | Filter gallery, smart objects, smart filters | Not started | Sonnet 5.5 | high | 0.6% | 36.6% |
 | 6d | Retouching tools, liquify, puppet warp | Not started | Sonnet 5.5 | high | 0.6% | 37.2% |
 | 6e | Text tool and fonts | Not started | Opus 5.5 | high | 0.6% | 37.8% |
@@ -747,10 +747,10 @@ The first session built the engine and document side of the whole phase (now ste
 #### 6b: Adjustments panel and Camera Raw
 
 **Done when:**
-- [ ] Adjustments panel adds any adjustment layer; a Properties panel edits it live, with presets
-- [ ] Curves and levels have proper graph editors with histograms
-- [ ] Camera Raw dialog with every section and a before and after view
-- [ ] Auto tone, auto contrast, auto colour, equalize and one click enhance in the Image menu
+- [x] Adjustments panel adds any adjustment layer; a Properties panel edits it live, with presets
+- [x] Curves and levels have proper graph editors with histograms
+- [x] Camera Raw dialog with every section and a before and after view
+- [x] Auto tone, auto contrast, auto colour, equalize and one click enhance in the Image menu
 
 **Model:** Sonnet 5.5 · **Effort:** high
 

@@ -4,6 +4,20 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6b: adjustments panel, curves, levels and Camera Raw (2026-12-14)
+
+Added
+
+- An Adjustments panel that adds any adjustment layer above the current layer, and a Properties panel that edits the selected one live. Controls are built from the node catalogue, so a new adjustment needs no new window code. Presets can be picked, saved and deleted.
+- Curves and levels editors with the histogram behind them: per channel curves with points to add, drag, nudge and delete, and levels with input, output and midtone handles.
+- A Camera Raw panel with every section from the plan, a before and after toggle, a split view, and apply as a smart filter or as an adjustment layer.
+- An Image menu with auto tone, auto contrast, auto colour, equalize and enhance (also in the palette).
+- The preview can now split down the middle, so a filter shows on one side only.
+
+Fixed
+
+- A new picture opened in a tab that was not selected.
+
 ### Phase 6, first part: the engine and document side of the image editor tools (2026-11-22)
 
 Added (in the engine and documents; the panels, dialogs and tools in the window still need building, see PLAN.md phase 6)
