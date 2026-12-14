@@ -1,13 +1,19 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
 import fileKinds from "../src/bindings/fileKinds.json" with { type: "json" };
+import catalogue from "./fixtures/catalogue.json" with { type: "json" };
 import fixture from "./fixtures/backend.json" with { type: "json" };
 import { installFakeBackend } from "./fakeBackend";
 
 /** every test starts with the fake backend installed and the app loaded */
 export const test = base.extend({
   page: async ({ page }, provide) => {
-    await page.addInitScript(installFakeBackend, { fixture, fileKinds, windowLabel: "main" });
+    await page.addInitScript(installFakeBackend, {
+      fixture,
+      catalogue,
+      fileKinds,
+      windowLabel: "main",
+    });
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Drop anything to start" })).toBeVisible();
     await provide(page);

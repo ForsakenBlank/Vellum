@@ -11,11 +11,13 @@
 
 export interface FakeOptions {
   fixture: unknown;
+  /** the image editor's node catalogue, written by a rust test */
+  catalogue: unknown;
   fileKinds: unknown;
   windowLabel: string;
 }
 
-export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOptions) {
+export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel }: FakeOptions) {
   type Json = Record<string, unknown>;
   interface Step {
     title: string;
@@ -38,6 +40,8 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     at: number;
     saved: number;
     sealed: boolean;
+    /** the picture of an image document, in the shape of rust's ImageState */
+    image?: Json;
   }
   interface Session {
     cleanExit: boolean;
@@ -280,7 +284,11 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     inputs: doc.tool ? (current(doc).inputs ?? doc.inputs) : doc.inputs,
     window: doc.window,
     dirty: doc.at !== doc.saved,
-    docType: doc.tool && runnable.has(doc.tool) ? "quick_tool" : "placeholder",
+    docType: doc.image
+      ? "image"
+      : doc.tool && runnable.has(doc.tool)
+        ? "quick_tool"
+        : "placeholder",
   });
   const summary = (doc: Doc) => ({
     canUndo: doc.at > 0,
@@ -454,6 +462,12 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     changed(doc);
   };
 
+  // undo and redo bring back the picture as it was at that step
+  const restoreImage = (doc: Doc) => {
+    const kept = current(doc).options?.image;
+    if (doc.image && kept) doc.image = structuredClone(kept) as Json;
+  };
+
   const zoomSteps = [0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
   const runCommand = (record: Json, document: string | null) => {
@@ -470,6 +484,7 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
         if (!doc || doc.at === 0) return { uiActions: [], message: "Nothing to undo" };
         doc.at--;
         doc.sealed = true;
+        restoreImage(doc);
         changed(doc);
         break;
       case "edit.redo":
@@ -477,6 +492,7 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
           return { uiActions: [], message: "Nothing to redo" };
         doc.at++;
         doc.sealed = true;
+        restoreImage(doc);
         changed(doc);
         break;
       case "file.save":
@@ -735,6 +751,141 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     return buffer;
   };
 
+  // a small image editor: one white layer, adjustment layers that can be added and
+  // changed, and the same history steps rust would make. enough to drive the panels.
+  const imageLayer = (id: number, name: string, extra: Json = {}): Json => ({
+    id,
+    name,
+    visible: true,
+    opacity: 1,
+    fill: 1,
+    blend: "normal",
+    passThrough: false,
+    locks: { transparency: false, pixels: false, position: false, all: false },
+    label: "none",
+    clipped: false,
+    origin: null,
+    group: false,
+    expanded: true,
+    children: [],
+    pixels: null,
+    mask: null,
+    bounds: { x: 0, y: 0, w: VIEW_W, h: VIEW_H },
+    adjustment: null,
+    fillLayer: null,
+    smart: null,
+    text: null,
+    shape: null,
+    vectorMask: null,
+    style: null,
+    artboard: null,
+    ...extra,
+  });
+  const imageStep = (doc: Doc, name: string, kind: string, state: Json) => {
+    const now = current(doc);
+    const merge =
+      !doc.sealed &&
+      kind === "image.adjustment.set" &&
+      now.kind === kind &&
+      doc.at === doc.steps.length - 1;
+    doc.image = state;
+    if (merge) {
+      doc.steps[doc.at] = { ...now, name };
+    } else {
+      doc.steps = doc.steps.slice(0, doc.at + 1);
+      doc.steps.push({ ...now, name, kind, options: { image: structuredClone(state) } });
+      doc.at++;
+    }
+    doc.sealed = false;
+    changed(doc);
+  };
+  const imageHandlers = (): Record<string, (args: Json) => unknown> => ({
+    image_new: (args) => {
+      const spec = args.spec as { title: string | null };
+      const title = spec.title?.trim() || "Untitled";
+      const doc = newDoc({ workspace: "image", window: String(args.window) }, title);
+      doc.image = {
+        kind: "image",
+        format: 1,
+        title,
+        width: VIEW_W,
+        height: VIEW_H,
+        depth: "u8",
+        resolution: 72,
+        profile: null,
+        profileFile: null,
+        layers: [imageLayer(1, "Background")],
+        active: 1,
+        target: "pixels",
+        selection: null,
+        selectionBounds: null,
+        lastSelection: null,
+        channels: [],
+        quickMask: false,
+        guides: [],
+        paths: [],
+        nextId: 2,
+        loading: null,
+      };
+      doc.steps[0] = { ...current(doc), options: { image: structuredClone(doc.image) } };
+      changed(doc);
+      return info(doc);
+    },
+    image_catalogue: () => catalogue,
+    image_histogram: () => {
+      const bell = (centre: number, spread: number) =>
+        Array.from({ length: 256 }, (_, i) =>
+          Math.round(1000 * Math.exp(-(((i - centre) / spread) ** 2))),
+        );
+      return {
+        luminosity: bell(110, 50),
+        red: bell(140, 45),
+        green: bell(110, 55),
+        blue: bell(80, 40),
+      };
+    },
+    image_preview: (args) => {
+      fake.imagePreviews.push(args.request);
+      return null;
+    },
+    image_thumbnails: () => new ArrayBuffer(0),
+    image_command: (args) => {
+      const doc = findDoc(args.document);
+      const record = args.record as { kind: string; params: Json };
+      const image = structuredClone(doc.image ?? {}) as {
+        layers: Json[];
+        active: number;
+        nextId: number;
+      };
+      const params = record.params;
+      const titles = (catalogue as { adjustments: [string, string][] }).adjustments;
+      if (record.kind === "image.adjustment.add") {
+        const kind = typeof params.kind === "string" ? params.kind : "effect.curves";
+        const title = titles.find(([id]) => id === kind)?.[1] ?? "Adjustment";
+        const count = image.layers.filter((l) => String(l.name).startsWith(title)).length + 1;
+        const above = image.layers.findIndex((l) => l.id === image.active);
+        const layer = imageLayer(image.nextId++, `${title} ${String(count)}`, {
+          adjustment: { kind, params: params.params ?? {}, lut: null },
+        });
+        image.layers.splice(above + 1, 0, layer);
+        image.active = layer.id as number;
+        imageStep(doc, `New ${title} layer`, record.kind, image);
+      } else if (record.kind === "image.adjustment.set") {
+        const layer = image.layers.find((l) => l.id === params.id);
+        const adjustment = layer?.adjustment as { params: Json } | null | undefined;
+        if (!adjustment) throw new Error("That is not an adjustment layer.");
+        adjustment.params = params.replace
+          ? (params.params as Json)
+          : { ...adjustment.params, ...(params.params as Json) };
+        imageStep(doc, "Change adjustment", record.kind, image);
+      } else {
+        throw new Error(`the e2e backend does not do ${record.kind}`);
+      }
+      fake.imageCommands.push({ kind: record.kind, params });
+      return null;
+    },
+  });
+
   const handlers: Record<string, (args: Json) => unknown> = {
     app_info: () => ({ version: "0.1.0", settingsPath: "/fake/settings.json", os: "linux" }),
     get_settings: () => state.settings,
@@ -782,6 +933,7 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     get_document: (args) => {
       const doc = findDoc(args.id);
       const step = current(doc);
+      if (doc.image) return { info: info(doc), state: doc.image };
       if (doc.tool) {
         return {
           info: info(doc),
@@ -927,8 +1079,13 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
       return sampleVideo(path);
     },
     strip_metadata: () => 900,
+    ...imageHandlers(),
     open_view: (args) => {
       const doc = findDoc(args.document);
+      if (doc.image) {
+        views.set(String(args.document), new Set());
+        return { width: VIEW_W, height: VIEW_H, profile: null };
+      }
       if (!doc.path || !/\.(png|jpe?g|webp|tiff?)$/i.test(doc.path)) {
         throw new Error("the e2e backend can only show png, jpeg, webp and tiff pictures");
       }
@@ -983,6 +1140,10 @@ export function installFakeBackend({ fixture, fileKinds, windowLabel }: FakeOpti
     finishJobs: () => {
       for (const done of fake.pendingJobs.splice(0)) done();
     },
+    /** every preview request the window sent */
+    imagePreviews: [] as unknown[],
+    /** every image command the window sent, for tests to look at */
+    imageCommands: [] as { kind: string; params: unknown }[],
     /** what the last "copy as file" put on the clipboard */
     copied: [] as string[],
     emit,

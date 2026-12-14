@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ipc } from "../../lib/ipc";
 import { windowLabel } from "../../lib/window";
+import { useDocuments } from "../../state/documents";
 import { toHex } from "./geometry";
 import { useImageTools } from "./store";
 
@@ -266,6 +267,10 @@ export function NewImageDialog({
         },
         windowLabel,
       )
+      .then((made) => {
+        // rust has already sent the new tab, so this only brings it to the front
+        useDocuments.getState().activate(made.id);
+      })
       .catch(fail);
   };
   return (
