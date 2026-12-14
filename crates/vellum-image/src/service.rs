@@ -1021,19 +1021,22 @@ mod tests {
         assert_eq!(hist.red.len(), 256);
         assert!(cat.filters.len() > 25 && !cat.presets.is_empty() && !cat.styles.is_empty());
 
+        let ask = |entry: &str| tools::ThumbnailRequest {
+            entry: entry.into(),
+            params: Default::default(),
+        };
         let thumbs = service
-            .filter_thumbnails(
-                &id,
-                &[tools::ThumbnailRequest {
-                    entry: "stylize.emboss".into(),
-                    params: Default::default(),
-                }],
-                48,
-            )
+            .filter_thumbnails(&id, &[ask("stylize.emboss")], 48)
             .unwrap();
         let w = u32::from_le_bytes(thumbs[0..4].try_into().unwrap());
         let h = u32::from_le_bytes(thumbs[4..8].try_into().unwrap());
         assert_eq!(thumbs.len(), 8 + (w * h * 4) as usize);
+        // an unknown filter keeps its place in the answer, so the gallery can match by index
+        let two = service
+            .filter_thumbnails(&id, &[ask("no.such.filter"), ask("stylize.emboss")], 48)
+            .unwrap();
+        assert_eq!(&two[0..8], &[0; 8]);
+        assert_eq!(two.len(), 8 + thumbs.len());
 
         // a filter shown live, then dropped, changes nothing in the document
         let layer = service.read(&id, |d| d.layers[0].id).unwrap();

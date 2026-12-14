@@ -120,16 +120,25 @@ impl ImageService {
         Ok(adjustments::histogram_of(&px))
     }
 
-    /// small pictures of the document with each filter on it, for the filter gallery:
-    /// width, height and rgba8 for each, one after another (little endian sizes)
+    /// small pictures of the current layer with each filter on it, for the filter gallery:
+    /// width, height and rgba8 for each, one after another (little endian sizes). a filter
+    /// that cannot be drawn answers with a 0 by 0 picture.
     pub fn filter_thumbnails(
         &self,
         id: &str,
         filters: &[ThumbnailRequest],
         size: u32,
     ) -> Result<Vec<u8>, String> {
-        let doc = self.read(id, ImageDocument::clone)?;
+        let mut doc = self.read(id, ImageDocument::clone)?;
         let canvas = doc.canvas();
+        // the gallery shows the current layer on its own, so the other layers do not
+        // change what each filter looks like
+        let solo = doc
+            .active_layer()
+            .filter(|l| {
+                !l.is_group() && !matches!(l.content, crate::document::Content::Adjustment(_))
+            })
+            .cloned();
         let mut level = 0;
         while level < 16
             && canvas.at_level(level).w.max(canvas.at_level(level).h) > size.clamp(16, 512)
@@ -142,9 +151,20 @@ impl ImageService {
             .map(|l| l.bounds())
             .filter(|b| !b.is_empty())
             .unwrap_or(canvas);
+        if let Some(layer) = solo {
+            doc.quick_mask = false;
+            doc.layers = vec![crate::document::Layer {
+                visible: true,
+                clipped: false,
+                ..layer
+            }];
+        }
         let mut out = Vec::new();
+        // a filter that cannot be drawn still takes a slot, 0 by 0, so the answers line up
+        let skip = |out: &mut Vec<u8>| out.extend_from_slice(&[0; 8]);
         for f in filters {
             let Some(entry) = smart::gallery_entry(&f.entry) else {
+                skip(&mut out);
                 continue;
             };
             let (mut g, top) = compose::build(&doc, &Preview::default());
@@ -152,6 +172,7 @@ impl ImageService {
             params.extend(f.params.clone());
             let Some(node) = smart::filter_node(&entry.kind, &params, anchor, canvas, registry())
             else {
+                skip(&mut out);
                 continue;
             };
             let top = g.add(node.input(0, top));
