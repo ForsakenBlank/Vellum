@@ -16,5 +16,6 @@ export function previewFor(
     kind: "effect.camera_raw",
     params,
     split: view === "split" ? Math.min(1, Math.max(0, split)) : null,
+    replace: null,
   };
 }

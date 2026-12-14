@@ -42,6 +42,7 @@ import type { RenamePlan } from "../bindings/RenamePlan";
 import type { SizeOptions } from "../bindings/SizeOptions";
 import type { SizePlan } from "../bindings/SizePlan";
 import type { SnapshotId } from "../bindings/SnapshotId";
+import type { ThumbnailRequest } from "../bindings/ThumbnailRequest";
 import type { TileId } from "../bindings/TileId";
 import type { ViewInfo } from "../bindings/ViewInfo";
 import type { ViewState } from "../bindings/ViewState";
@@ -179,4 +180,12 @@ export const ipc = {
   imageHistogram: (document: string, layer: number | null) =>
     invoke<Histogram>("image_histogram", { document, layer }),
   imageLook: (name: string) => invoke<LutTable>("image_look", { name }),
+  // phase 6c: the filter gallery and smart objects
+  imageFilterThumbnails: (document: string, filters: ThumbnailRequest[], size: number) =>
+    invoke<ArrayBuffer>("image_filter_thumbnails", { document, filters, size }),
+  imagePlace: (document: string, path: string, linked: boolean) =>
+    invoke<JobId>("image_place", { document, path, linked }),
+  imageMissingLinks: (document: string) => invoke<number[]>("image_missing_links", { document }),
+  imageOpenContents: (document: string, layer: number, window: string) =>
+    invoke<DocumentInfo>("image_open_contents", { document, layer, window }),
 };
