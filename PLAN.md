@@ -46,7 +46,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 5 | Image editor core | Done | Fable 5.2 (was) | xhigh | 8% | 33% |
 | 6a | Image tools: engine and document side | Done | Opus 5.5 | high | 2.4% | 35.4% |
 | 6b | Adjustments panel and Camera Raw | Done | Sonnet 5.5 | high | 0.6% | 36% |
-| 6c | Filter gallery, smart objects, smart filters | Not started | Sonnet 5.5 | high | 0.6% | 36.6% |
+| 6c | Filter gallery, smart objects, smart filters | Done | Sonnet 5.5 | high | 0.6% | 36.6% |
 | 6d | Retouching tools, liquify, puppet warp | Not started | Sonnet 5.5 | high | 0.6% | 37.2% |
 | 6e | Text tool and fonts | Not started | Opus 5.5 | high | 0.6% | 37.8% |
 | 6f | Shapes, pen tools and paths | Not started | Opus 5.5 | high | 0.6% | 38.4% |
@@ -769,10 +769,10 @@ add vitest tests for the control builders and curve maths, and a playwright test
 #### 6c: Filter gallery, smart objects and smart filters
 
 **Done when:**
-- [ ] Filter gallery dialog with live thumbnails of every filter on the current picture
-- [ ] Filter dialogs preview live on the canvas
-- [ ] Layers panel shows smart objects and their smart filters (edit, hide, fade, reorder, mask)
-- [ ] Convert to smart object, place embedded or linked, edit contents, relink missing files
+- [x] Filter gallery dialog with live thumbnails of every filter on the current picture
+- [x] Filter dialogs preview live on the canvas
+- [x] Layers panel shows smart objects and their smart filters (edit, hide, fade, reorder, mask)
+- [x] Convert to smart object, place embedded or linked, edit contents, relink missing files
 
 **Model:** Sonnet 5.5 · **Effort:** high
 

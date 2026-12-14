@@ -951,6 +951,8 @@ The p95 frames are the ones where the brush crosses into new display tiles. The 
 - *Previewing a transform by rendering it in rust into a temporary raster* each time a handle moves. Simple, but every move would redo the whole layer on the cpu; a node in the graph is redrawn only for the display tiles that show it.
 - *Embedding a profile in AVIF* by writing the `colr` box ourselves. Possible, but it means editing an ISOBMFF file FFmpeg wrote; converting to sRGB is honest and safe until an AVIF encoder library is used directly.
 - *Revisions per pixel row or per 16 pixel block.* Finer blocks would cut display redraws a little more, but every key would hash many more numbers, and 64 pixels already brings a dab in the middle of a tile down to one display tile.
+- *Previewing an edited smart filter by writing it to the document and undoing on cancel.* Slider steps only merge while the same settings change, so ok would be several steps and cancel several undos. `FilterPreview.replace` names the stored smart filter the preview stands in for, so the graph draws the dialog's settings in its place and the history is untouched until ok.
+- *Smart object contents as a file on disk.* Edit contents opens the pixels as an ordinary document with a link to the layer (`ImageService::open_contents`), and the service's `save` for that document merges its layers and runs `ReplaceContents` on the parent, so Ctrl+S, the close prompt and macros all update the parent with no temporary file to lose.
 - *Camera Raw as a scrim dialog.* It would hide the picture it edits. It is a docked panel in place of the side column, so the live preview and the split view stay visible.
 - *User adjustment presets in the document or in rust storage.* They belong to the person, not the file, and need no engine change, so the window keeps them in local storage next to the built in ones.
 
@@ -965,6 +967,9 @@ The p95 frames are the ones where the brush crosses into new display tiles. The 
 - PSD: CMYK, Lab, bitmap and indexed files open flattened; adjustment layers, layer styles, vector masks and smart object contents are not read (their stored pixels are). Linked masks are assumed, since the flag Photoshop writes for that is unclear in the specification. The file Info panel's preview of a PSD still comes from the media core's flattened reader, which refuses some files the layered reader opens.
 - AVIF exports are converted to sRGB rather than carrying the profile.
 - The gpu path of the preview and the brush benchmarks were measured only on software Vulkan.
+- Edit contents on a linked smart object updates this document's copy only. Update from file reads the file again and replaces it. A contents tab keeps no history link to its parent: closing the parent first makes saving the tab fail with a message.
+- Smart filter thumbnails in the gallery are of the active layer alone, not of its masks, styles or the layers around it. Filters with several points (field blur's end point) show their numbers but have no on canvas handles yet.
+- The filter gallery has no per filter commands, so filters are reached through the gallery and its search.
 - Levels edits one channel set per layer (the `channel` parameter picks rgb, red, green or blue), so per channel levels needs one layer per channel.
 - Colour lookup layers offer the built in looks only; loading a `.cube` file from disk is not in the window yet.
 - Adjustment presets saved by the user live in the window's local storage and do not travel with the project.

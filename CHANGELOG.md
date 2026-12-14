@@ -4,6 +4,20 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6c: filter gallery, smart objects and smart filters (2026-12-14)
+
+Added
+
+- A filter gallery in place of the side panels: categories, a search over every category, a grid of live thumbnails of the current layer with each filter on it, and a settings pane built from the node catalogue. The picture previews the filter while a slider moves, with an optional before and after split. OK runs it as one undoable step (on a smart object it adds a smart filter); As smart filter converts the layer first.
+- Smart objects in the layers panel: a badge for embedded, linked and missing ones, their smart filters underneath (last applied on top) each with an eye, a blend mode and fade popover, drag to reorder, double click to edit, and the smart filter mask with its own thumbnail. Editing a smart filter previews in place of the stored one and is one step when confirmed.
+- Convert to smart object, place embedded, place linked, edit contents, update from file, relink to file and rasterize, in new Layer and Filter menus, the layer's right click menu and the palette. Edit contents opens the pixels in a tab of their own, and saving that tab updates the smart object in its parent as one step.
+- Linked smart objects whose file is gone are marked Missing, checked again when the window regains focus.
+
+Fixed
+
+- The live filter preview was drawn twice on smart objects, so an invert preview cancelled itself.
+- Filter gallery thumbnails now show the current layer on its own, and a filter that cannot be drawn keeps its place in the answer.
+
 ### Phase 6, step 6b: adjustments panel, curves, levels and Camera Raw (2026-12-14)
 
 Added
