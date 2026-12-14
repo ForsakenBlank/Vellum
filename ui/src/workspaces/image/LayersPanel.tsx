@@ -1,4 +1,5 @@
 import {
+  Box,
   ChevronDown,
   ChevronRight,
   CornerLeftDown,
@@ -6,25 +7,34 @@ import {
   Eye,
   EyeOff,
   FolderPlus,
+  Link2,
   Lock,
   Merge,
   Move,
   Paintbrush,
   Plus,
   Search,
+  Sparkles,
   SquareDashed,
   Trash2,
   Type,
+  Unlink,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ContextMenu } from "radix-ui";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import type { ImageState } from "../../bindings/ImageState";
+import type { LayerState } from "../../bindings/LayerState";
 import type { Locks } from "../../bindings/Locks";
+import type { NodeCatalogue } from "../../bindings/NodeCatalogue";
 import { IconButton } from "../../components/Button";
+import { menuContent, menuItem, menuSeparator } from "../../components/menuStyles";
 import { Tooltip } from "../../components/Tooltip";
 import { ipc } from "../../lib/ipc";
 import { type LayerRow, type Thumb, findLayer, layerRows, thumbKey } from "./geometry";
 import { BLEND_MODES, LABELS } from "./labels";
+import { SmartFilterRows } from "./smart/SmartFilterRows";
+import { filterMaskKey, smartKind } from "./smart/smartObjects";
 
 interface Props {
   doc: string;
@@ -34,6 +44,21 @@ interface Props {
   /** a layer whose mask is shown on its own, alt clicking its mask thumbnail */
   maskView: number | null;
   setMaskView: (id: number | null) => void;
+  catalogue: NodeCatalogue | null;
+  /** linked smart objects whose file is gone */
+  missing: ReadonlySet<number>;
+  smart: SmartActions;
+}
+
+/** what the layers panel can ask for on a smart object or the layer it could become */
+export interface SmartActions {
+  convert: (layer: number) => void;
+  editContents: (layer: number) => void;
+  update: (layer: number) => void;
+  relink: (layer: number) => void;
+  rasterize: (layer: number) => void;
+  /** opens the filter gallery on a layer, or on one of its smart filters */
+  filters: (layer: number, filter: number | null) => void;
 }
 
 function ThumbCanvas({
@@ -62,7 +87,17 @@ function ThumbCanvas({
   );
 }
 
-export function LayersPanel({ doc, state, thumbs, fail, maskView, setMaskView }: Props) {
+export function LayersPanel({
+  doc,
+  state,
+  thumbs,
+  fail,
+  maskView,
+  setMaskView,
+  catalogue,
+  missing,
+  smart,
+}: Props) {
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
   const [drag, setDrag] = useState<{
@@ -253,158 +288,207 @@ export function LayersPanel({ doc, state, thumbs, fail, maskView, setMaskView }:
           const over = drag?.over === l.id && drag.id !== l.id;
           const label = LABELS.find(([id]) => id === l.label);
           return (
-            <div
-              key={l.id}
-              role="treeitem"
-              aria-selected={selected}
-              aria-expanded={l.group ? l.expanded : undefined}
-              data-layer={l.id}
-              tabIndex={selected ? 0 : -1}
-              onPointerDown={(e) => {
-                if (e.button !== 0 || (e.target as HTMLElement).closest("button,input")) return;
-                const startY = e.clientY;
-                const onMove = (m: PointerEvent) => {
-                  if (Math.abs(m.clientY - startY) > 4) {
-                    setDrag({ id: l.id, over: null, where: "above" });
-                    window.removeEventListener("pointermove", onMove);
-                  }
-                };
-                window.addEventListener("pointermove", onMove);
-                window.addEventListener(
-                  "pointerup",
-                  () => {
-                    window.removeEventListener("pointermove", onMove);
-                  },
-                  { once: true },
-                );
-              }}
-              onClick={(e) => {
-                if ((e.target as HTMLElement).closest("button,input")) return;
-                select(l.id, "pixels");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "F2") setRenaming(l.id);
-              }}
-              style={{ paddingLeft: `${String(6 + row.depth * 14)}px` }}
-              className={`relative flex h-11 items-center gap-1.5 pr-2 text-xs ${selected ? "bg-accent-soft" : "hover:bg-elevated"} ${l.visible ? "" : "opacity-60"} ${over && drag.where === "into" ? "ring-1 ring-accent ring-inset" : ""}`}
-            >
-              {over && drag.where !== "into" && (
-                <span
-                  className={`absolute inset-x-1 h-0.5 rounded-full bg-accent ${drag.where === "above" ? "top-0" : "bottom-0"}`}
-                />
-              )}
-              {label && l.label !== "none" && (
-                <span
-                  aria-hidden
-                  className="absolute inset-y-1 left-0.5 w-1 rounded-full"
-                  style={{ background: label[2] }}
-                />
-              )}
-              <IconButton
-                size="sm"
-                label={l.visible ? "Hide this layer" : "Show this layer"}
-                icon={l.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-                onClick={() => {
-                  props(l.id, { visible: !l.visible });
-                }}
-              />
-              {l.group ? (
-                <IconButton
-                  size="sm"
-                  label={l.expanded ? "Close the group" : "Open the group"}
-                  icon={
-                    l.expanded ? (
-                      <ChevronDown className="size-3.5" />
-                    ) : (
-                      <ChevronRight className="size-3.5" />
-                    )
-                  }
-                  onClick={() => {
-                    props(l.id, { expanded: !l.expanded });
-                  }}
-                />
-              ) : l.clipped ? (
-                <Tooltip text="Clipped to the layer below">
-                  <CornerLeftDown
-                    aria-label="Clipped to the layer below"
-                    className="size-3.5 shrink-0 text-fg-subtle"
-                  />
-                </Tooltip>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`${l.name} pixels`}
-                onClick={() => {
-                  select(l.id, "pixels");
-                }}
-              >
-                <ThumbCanvas
-                  thumb={thumbs.get(thumbKey(l.id, false))}
-                  label={`${l.name} preview`}
-                  active={selected && state.target === "pixels" && l.mask !== null}
-                />
-              </button>
-              {l.mask && (
-                <Tooltip text="Click to paint the mask. Alt click to see it on its own, Shift click to turn it off.">
-                  <button
-                    type="button"
-                    aria-label={`${l.name} mask`}
-                    onClick={(e) => {
-                      if (e.altKey) setMaskView(maskView === l.id ? null : l.id);
-                      else if (e.shiftKey) props(l.id, { maskEnabled: !l.mask?.enabled });
-                      else select(l.id, "mask");
+            <Fragment key={l.id}>
+              <ContextMenu.Root>
+                <ContextMenu.Trigger asChild>
+                  <div
+                    onContextMenu={() => {
+                      select(l.id, "pixels");
                     }}
-                    className={l.mask.enabled ? "" : "opacity-40"}
+                    role="treeitem"
+                    aria-selected={selected}
+                    aria-expanded={l.group ? l.expanded : undefined}
+                    data-layer={l.id}
+                    tabIndex={selected ? 0 : -1}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || (e.target as HTMLElement).closest("button,input"))
+                        return;
+                      const startY = e.clientY;
+                      const onMove = (m: PointerEvent) => {
+                        if (Math.abs(m.clientY - startY) > 4) {
+                          setDrag({ id: l.id, over: null, where: "above" });
+                          window.removeEventListener("pointermove", onMove);
+                        }
+                      };
+                      window.addEventListener("pointermove", onMove);
+                      window.addEventListener(
+                        "pointerup",
+                        () => {
+                          window.removeEventListener("pointermove", onMove);
+                        },
+                        { once: true },
+                      );
+                    }}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("button,input")) return;
+                      select(l.id, "pixels");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "F2") setRenaming(l.id);
+                    }}
+                    style={{ paddingLeft: `${String(6 + row.depth * 14)}px` }}
+                    className={`relative flex h-11 items-center gap-1.5 pr-2 text-xs ${selected ? "bg-accent-soft" : "hover:bg-elevated"} ${l.visible ? "" : "opacity-60"} ${over && drag.where === "into" ? "ring-1 ring-accent ring-inset" : ""}`}
                   >
-                    <ThumbCanvas
-                      thumb={thumbs.get(thumbKey(l.id, true))}
-                      label={`${l.name} mask preview`}
-                      active={selected && state.target === "mask"}
+                    {over && drag.where !== "into" && (
+                      <span
+                        className={`absolute inset-x-1 h-0.5 rounded-full bg-accent ${drag.where === "above" ? "top-0" : "bottom-0"}`}
+                      />
+                    )}
+                    {label && l.label !== "none" && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-1 left-0.5 w-1 rounded-full"
+                        style={{ background: label[2] }}
+                      />
+                    )}
+                    <IconButton
+                      size="sm"
+                      label={l.visible ? "Hide this layer" : "Show this layer"}
+                      icon={
+                        l.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />
+                      }
+                      onClick={() => {
+                        props(l.id, { visible: !l.visible });
+                      }}
                     />
-                  </button>
-                </Tooltip>
-              )}
-              {renaming === l.id ? (
-                <input
-                  autoFocus
-                  defaultValue={l.name}
-                  aria-label="Layer name"
-                  onBlur={(e) => {
-                    setRenaming(null);
-                    const name = e.target.value.trim();
-                    if (name && name !== l.name) props(l.id, { name });
+                    {l.group ? (
+                      <IconButton
+                        size="sm"
+                        label={l.expanded ? "Close the group" : "Open the group"}
+                        icon={
+                          l.expanded ? (
+                            <ChevronDown className="size-3.5" />
+                          ) : (
+                            <ChevronRight className="size-3.5" />
+                          )
+                        }
+                        onClick={() => {
+                          props(l.id, { expanded: !l.expanded });
+                        }}
+                      />
+                    ) : l.clipped ? (
+                      <Tooltip text="Clipped to the layer below">
+                        <CornerLeftDown
+                          aria-label="Clipped to the layer below"
+                          className="size-3.5 shrink-0 text-fg-subtle"
+                        />
+                      </Tooltip>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label={`${l.name} pixels`}
+                      className="relative"
+                      title={l.smart ? "Double click to edit the contents" : undefined}
+                      onClick={() => {
+                        select(l.id, "pixels");
+                      }}
+                      onDoubleClick={() => {
+                        if (l.smart) smart.editContents(l.id);
+                      }}
+                    >
+                      <ThumbCanvas
+                        thumb={thumbs.get(thumbKey(l.id, false))}
+                        label={`${l.name} preview`}
+                        active={selected && state.target === "pixels" && l.mask !== null}
+                      />
+                      {l.smart && <SmartBadge layer={l} missing={missing} />}
+                    </button>
+                    {l.mask && (
+                      <Tooltip text="Click to paint the mask. Alt click to see it on its own, Shift click to turn it off.">
+                        <button
+                          type="button"
+                          aria-label={`${l.name} mask`}
+                          onClick={(e) => {
+                            if (e.altKey) setMaskView(maskView === l.id ? null : l.id);
+                            else if (e.shiftKey) props(l.id, { maskEnabled: !l.mask?.enabled });
+                            else select(l.id, "mask");
+                          }}
+                          className={l.mask.enabled ? "" : "opacity-40"}
+                        >
+                          <ThumbCanvas
+                            thumb={thumbs.get(thumbKey(l.id, true))}
+                            label={`${l.name} mask preview`}
+                            active={selected && state.target === "mask"}
+                          />
+                        </button>
+                      </Tooltip>
+                    )}
+                    {renaming === l.id ? (
+                      <input
+                        autoFocus
+                        defaultValue={l.name}
+                        aria-label="Layer name"
+                        onBlur={(e) => {
+                          setRenaming(null);
+                          const name = e.target.value.trim();
+                          if (name && name !== l.name) props(l.id, { name });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key === "Escape") setRenaming(null);
+                        }}
+                        className="min-w-0 flex-1 rounded-sm bg-raised px-1 outline-none focus:shadow-(--ring)"
+                      />
+                    ) : (
+                      <span
+                        className="min-w-0 flex-1 truncate"
+                        title="Double click to rename"
+                        onDoubleClick={() => {
+                          setRenaming(l.id);
+                        }}
+                      >
+                        {l.name}
+                      </span>
+                    )}
+                    {l.smart && missing.has(l.id) && (
+                      <Tooltip text={smartKind(l, missing)}>
+                        <span className="shrink-0 text-2xs text-danger">Missing</span>
+                      </Tooltip>
+                    )}
+                    {l.origin === "text" && (
+                      <Tooltip text="Imported text, kept as pixels">
+                        <Type
+                          aria-label="Imported text"
+                          className="size-3.5 shrink-0 text-fg-subtle"
+                        />
+                      </Tooltip>
+                    )}
+                    {(l.locks.all ||
+                      l.locks.pixels ||
+                      l.locks.position ||
+                      l.locks.transparency) && (
+                      <Lock aria-label="Locked" className="size-3 shrink-0 text-fg-subtle" />
+                    )}
+                    {l.blend !== "normal" && (
+                      <span className="shrink-0 text-2xs text-fg-subtle">
+                        {BLEND_MODES.find(([m]) => m === l.blend)?.[1]}
+                      </span>
+                    )}
+                  </div>
+                </ContextMenu.Trigger>
+                <LayerMenu layer={l} missing={missing} smart={smart} />
+              </ContextMenu.Root>
+              {l.smart && (
+                <SmartFilterRows
+                  layer={l}
+                  indent={6 + row.depth * 14}
+                  catalogue={catalogue}
+                  maskThumb={thumbs.get(filterMaskKey(l.id))}
+                  maskActive={selected && state.target === "filterMask"}
+                  command={command}
+                  onEdit={(filter) => {
+                    smart.filters(l.id, filter);
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") setRenaming(null);
+                  onMask={() => {
+                    command("image.smart.filter_mask", { id: l.id });
                   }}
-                  className="min-w-0 flex-1 rounded-sm bg-raised px-1 outline-none focus:shadow-(--ring)"
+                  seal={seal}
+                  renderThumb={(thumb, label, active) => (
+                    <ThumbCanvas thumb={thumb} label={label} active={active} />
+                  )}
                 />
-              ) : (
-                <span
-                  className="min-w-0 flex-1 truncate"
-                  title="Double click to rename"
-                  onDoubleClick={() => {
-                    setRenaming(l.id);
-                  }}
-                >
-                  {l.name}
-                </span>
               )}
-              {l.origin === "text" && (
-                <Tooltip text="Imported text, kept as pixels">
-                  <Type aria-label="Imported text" className="size-3.5 shrink-0 text-fg-subtle" />
-                </Tooltip>
-              )}
-              {(l.locks.all || l.locks.pixels || l.locks.position || l.locks.transparency) && (
-                <Lock aria-label="Locked" className="size-3 shrink-0 text-fg-subtle" />
-              )}
-              {l.blend !== "normal" && (
-                <span className="shrink-0 text-2xs text-fg-subtle">
-                  {BLEND_MODES.find(([m]) => m === l.blend)?.[1]}
-                </span>
-              )}
-            </div>
+            </Fragment>
           );
         })}
       </div>
@@ -466,6 +550,16 @@ export function LayersPanel({ doc, state, thumbs, fail, maskView, setMaskView }:
         />
         <IconButton
           size="sm"
+          label="Filter gallery"
+          command="image.filter_gallery"
+          disabled={!active || active.group || !!active.adjustment || !!active.fillLayer}
+          icon={<Sparkles className="size-3.5" />}
+          onClick={() => {
+            if (active) smart.filters(active.id, null);
+          }}
+        />
+        <IconButton
+          size="sm"
           label="Duplicate layer"
           disabled={!active}
           icon={<Copy className="size-3.5" />}
@@ -495,6 +589,95 @@ export function LayersPanel({ doc, state, thumbs, fail, maskView, setMaskView }:
         />
       </div>
     </section>
+  );
+}
+
+/** the corner mark that says a layer is a smart object, and whether it follows a file */
+function SmartBadge({ layer, missing }: { layer: LayerState; missing: ReadonlySet<number> }) {
+  const gone = missing.has(layer.id);
+  const Icon = gone ? Unlink : layer.smart?.linked != null ? Link2 : Box;
+  return (
+    <span
+      data-testid="smart-badge"
+      role="img"
+      aria-label={smartKind(layer, missing)}
+      className={`absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full border border-line bg-raised ${gone ? "text-danger" : "text-accent-text"}`}
+    >
+      <Icon className="size-2.5" />
+    </span>
+  );
+}
+
+/** the right click menu of a layer: smart object actions, and the filter gallery */
+function LayerMenu({
+  layer,
+  missing,
+  smart,
+}: {
+  layer: LayerState;
+  missing: ReadonlySet<number>;
+  smart: SmartActions;
+}) {
+  const object = layer.smart;
+  const plain = !layer.group && !layer.adjustment && !layer.fillLayer;
+  const item = (label: string, run: () => void, disabled = false) => (
+    <ContextMenu.Item className={menuItem} disabled={disabled} onSelect={run}>
+      {label}
+    </ContextMenu.Item>
+  );
+  return (
+    <ContextMenu.Portal>
+      <ContextMenu.Content className={menuContent} aria-label={`${layer.name} actions`}>
+        {object ? (
+          <>
+            {item("Edit contents", () => {
+              smart.editContents(layer.id);
+            })}
+            {object.linked !== null && (
+              <>
+                {item("Update from file", () => {
+                  smart.update(layer.id);
+                })}
+                {item(
+                  missing.has(layer.id) ? "Relink to file…" : "Replace with another file…",
+                  () => {
+                    smart.relink(layer.id);
+                  },
+                )}
+              </>
+            )}
+            <ContextMenu.Separator className={menuSeparator} />
+            {item("Add smart filter…", () => {
+              smart.filters(layer.id, null);
+            })}
+            {item("Rasterize layer", () => {
+              smart.rasterize(layer.id);
+            })}
+          </>
+        ) : (
+          <>
+            {item(
+              "Convert to smart object",
+              () => {
+                smart.convert(layer.id);
+              },
+              !plain,
+            )}
+            {item(
+              "Filter gallery…",
+              () => {
+                smart.filters(layer.id, null);
+              },
+              !plain,
+            )}
+            {(layer.text ?? layer.shape ?? layer.fillLayer) &&
+              item("Rasterize layer", () => {
+                smart.rasterize(layer.id);
+              })}
+          </>
+        )}
+      </ContextMenu.Content>
+    </ContextMenu.Portal>
   );
 }
 

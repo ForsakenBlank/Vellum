@@ -77,10 +77,7 @@ export function FilterGallery({
   const categories = useMemo(() => categoriesOf(entries), [entries]);
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const shown = useMemo(
-    () => visibleEntries(entries, category, query),
-    [entries, category, query],
-  );
+  const shown = useMemo(() => visibleEntries(entries, category, query), [entries, category, query]);
   const [pick, setPick] = useState<string | null>(edit?.entry ?? initial ?? null);
   const [edits, setEdits] = useState<Params>({});
   const [live, setLive] = useState(true);
@@ -126,16 +123,18 @@ export function FilterGallery({
   useEffect(() => {
     if (edit) return;
     let stale = false;
+    // a function, so the checks after each await are not narrowed away
+    const gone = () => stale;
     const run = async () => {
       for (const batch of thumbnailBatches(entries)) {
-        if (stale) return;
+        if (gone()) return;
         try {
           const buffer = await ipc.imageFilterThumbnails(
             doc,
             batch.map((e) => ({ entry: e.id, params: {} })),
             THUMB,
           );
-          if (stale) return;
+          if (gone()) return;
           const pictures = parseFilterThumbnails(buffer);
           setThumbs((old) => {
             const next = new Map(old);
@@ -144,7 +143,7 @@ export function FilterGallery({
           });
         } catch {
           // a batch that cannot be drawn leaves its tiles blank; the filters still work
-          if (stale) return;
+          if (gone()) return;
           setThumbs((old) => {
             const next = new Map(old);
             for (const e of batch) next.set(e.id, null);
@@ -220,11 +219,13 @@ export function FilterGallery({
     if (busy || !entry) return;
     const params = changedSettings(entry, settings);
     finish(
-      ipc
-        .imageCommand(doc, "image.smart.convert", { id: layer.id })
-        .then(() =>
-          ipc.imageCommand(doc, "image.smart.filter.add", { id: layer.id, entry: entry.id, params }),
-        ),
+      ipc.imageCommand(doc, "image.smart.convert", { id: layer.id }).then(() =>
+        ipc.imageCommand(doc, "image.smart.filter.add", {
+          id: layer.id,
+          entry: entry.id,
+          params,
+        }),
+      ),
     );
   };
 
@@ -279,23 +280,24 @@ export function FilterGallery({
               />
             </label>
             <div role="radiogroup" aria-label="Filter categories" className="flex flex-wrap gap-1">
-              {[{ name: null, label: "All" }, ...categories.map((c) => ({ name: c.name, label: c.name }))].map(
-                (c) => (
-                  <button
-                    key={c.label}
-                    type="button"
-                    role="radio"
-                    aria-checked={category === c.name && !query.trim()}
-                    onClick={() => {
-                      setCategory(c.name);
-                      setQuery("");
-                    }}
-                    className={`h-6 rounded-full border px-2 text-2xs transition-colors ${category === c.name && !query.trim() ? "border-accent-line bg-accent-soft text-fg" : "border-line text-fg-muted hover:bg-elevated hover:text-fg"}`}
-                  >
-                    {c.label}
-                  </button>
-                ),
-              )}
+              {[
+                { name: null, label: "All" },
+                ...categories.map((c) => ({ name: c.name, label: c.name })),
+              ].map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={category === c.name && !query.trim()}
+                  onClick={() => {
+                    setCategory(c.name);
+                    setQuery("");
+                  }}
+                  className={`h-6 rounded-full border px-2 text-2xs transition-colors ${category === c.name && !query.trim() ? "border-accent-line bg-accent-soft text-fg" : "border-line text-fg-muted hover:bg-elevated hover:text-fg"}`}
+                >
+                  {c.label}
+                </button>
+              ))}
             </div>
           </div>
           <div
@@ -324,7 +326,9 @@ export function FilterGallery({
                   onDoubleClick={() => {
                     choose(e.id);
                     if (!busy) {
-                      finish(ipc.imageCommand(doc, "image.filter.apply", { entry: e.id, params: {} }));
+                      finish(
+                        ipc.imageCommand(doc, "image.filter.apply", { entry: e.id, params: {} }),
+                      );
                     }
                   }}
                   className={`flex min-w-0 flex-col gap-0.5 rounded-md p-1 text-left ${selected ? "bg-accent-soft ring-1 ring-accent" : "hover:bg-elevated"}`}

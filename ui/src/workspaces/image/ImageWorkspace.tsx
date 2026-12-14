@@ -18,10 +18,20 @@ import { AdjustmentsPanel } from "./adjust/AdjustmentsPanel";
 import { CameraRawDialog } from "./adjust/CameraRawDialog";
 import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
+import { FilterGallery } from "./filters/FilterGallery";
+import { canFilter } from "./filters/filterList";
+import {
+  FILTER_MASK_BIT,
+  editContents,
+  placeFile,
+  relink,
+  updateFromFile,
+  useMissingLinks,
+} from "./smart/smartObjects";
 import { makeSnapper, withAids } from "./aids";
 import { ColorRangeDialog, ModifyDialog, type ModifyOp } from "./dialogs";
 import { type Thumb, cycle, findLayer, parseThumbnails, stepHardness, stepSize } from "./geometry";
-import { LayersPanel } from "./LayersPanel";
+import { LayersPanel, type SmartActions } from "./LayersPanel";
 import { Navigator } from "./Navigator";
 import { OptionsBar } from "./OptionsBar";
 import { useAids, useSessions } from "./session";
@@ -78,8 +88,11 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const [view, setView] = useState<ViewportApi | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [cameraRaw, setCameraRaw] = useState(false);
+  // the filter gallery, on a layer: new filter, or one smart filter being edited
+  const [gallery, setGallery] = useState<{ layer: number; filter: number | null } | null>(null);
   const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
   const catalogue = useCatalogue();
+  const missing = useMissingLinks(id, state);
   const aids = useAids();
   const transform = useSessions((s) => (s.transform?.doc === id ? s.transform : null));
   const crop = useSessions((s) => (s.crop?.doc === id ? s.crop : null));
@@ -122,6 +135,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       for (const l of list) {
         if (!l.group) wanted.push([l.id, false]);
         if (l.mask) wanted.push([l.id, true]);
+        if (l.smart?.filterMask) wanted.push([l.id + FILTER_MASK_BIT, true]);
         walk(l.children);
       }
     };
@@ -490,10 +504,126 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           );
           return;
         }
+        setGallery(null);
         setCameraRaw(true);
+      },
+      "image.filter_gallery": () => {
+        const layer = active();
+        if (!layer || !canFilter(layer)) {
+          info(
+            "Pick a layer with pixels",
+            "Filters work on one layer. Pick a picture, text, shape or smart object layer first.",
+          );
+          return;
+        }
+        setCameraRaw(false);
+        setGallery({ layer: layer.id, filter: null });
+      },
+      "image.smart.convert": () => {
+        run("image.smart.convert");
+      },
+      "image.layer.rasterize": () => {
+        run("image.layer.rasterize");
+      },
+      "image.place_embedded": () => {
+        placeFile(id, false).catch(fail);
+      },
+      "image.place_linked": () => {
+        placeFile(id, true).catch(fail);
+      },
+      "image.smart.edit_contents": () => {
+        const layer = active();
+        if (!layer?.smart) {
+          info("Pick a smart object", "Edit contents works on a smart object layer.");
+          return;
+        }
+        editContents(id, layer.id).catch(fail);
+      },
+      "image.smart.update": () => {
+        const layer = active();
+        if (layer?.smart?.linked == null) {
+          info(
+            "Pick a linked smart object",
+            "Only a linked smart object has a file to read again.",
+          );
+          return;
+        }
+        updateFromFile(id, layer.id).catch(fail);
+      },
+      "image.smart.relink": () => {
+        const layer = active();
+        if (layer?.smart?.linked == null) {
+          info(
+            "Pick a linked smart object",
+            "Only a linked smart object can be pointed at a file.",
+          );
+          return;
+        }
+        relink(id, layer.id).catch(fail);
       },
     });
   }, [run, view, id, fail]);
+
+  // what the layers panel asks for on a particular layer, whichever one is active
+  const smartActions = useMemo<SmartActions>(
+    () => ({
+      convert: (layer) => {
+        run("image.smart.convert", { id: layer });
+      },
+      editContents: (layer) => {
+        editContents(id, layer).catch(fail);
+      },
+      update: (layer) => {
+        updateFromFile(id, layer).catch(fail);
+      },
+      relink: (layer) => {
+        relink(id, layer).catch(fail);
+      },
+      rasterize: (layer) => {
+        run("image.layer.rasterize", { id: layer });
+      },
+      filters: (layer, filter) => {
+        setCameraRaw(false);
+        if (filter !== null) {
+          setGallery({ layer, filter });
+          return;
+        }
+        // a new filter runs on the active layer, so make that the one asked about
+        ipc
+          .imageCommand(id, "image.layer.select", { id: layer, target: "pixels" })
+          .then(() => {
+            setGallery({ layer, filter: null });
+          })
+          .catch(fail);
+      },
+    }),
+    [id, run, fail],
+  );
+
+  // the gallery belongs to one layer: it closes when that layer goes, when the smart
+  // filter it was editing goes, and when another layer is picked while adding a filter
+  const galleryGone =
+    gallery !== null &&
+    state !== null &&
+    state.loading === null &&
+    (() => {
+      const layer = findLayer(state.layers, gallery.layer);
+      return (
+        !layer ||
+        (gallery.filter !== null && !layer.smart?.filters.some((f) => f.id === gallery.filter))
+      );
+    })();
+  const activeNow = state?.active ?? null;
+  const activeBefore = useRef(activeNow);
+  useEffect(() => {
+    // only a change of the picked layer counts, not the state catching up with a pick that
+    // opened the gallery
+    const moved = activeBefore.current !== activeNow;
+    activeBefore.current = activeNow;
+    if (galleryGone || (moved && gallery?.filter === null && activeNow !== gallery.layer)) {
+      setGallery(null);
+    }
+  }, [galleryGone, activeNow, gallery]);
 
   const closeDialog = useCallback(() => {
     setDialog(null);
@@ -636,7 +766,27 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
             </p>
           </div>
         </div>
-        {cameraRaw && active && catalogue ? (
+        {gallery && !galleryGone && catalogue && !cameraRaw ? (
+          (() => {
+            const layer = findLayer(state.layers, gallery.layer);
+            if (!layer) return null;
+            const edit = layer.smart?.filters.find((f) => f.id === gallery.filter);
+            return (
+              <FilterGallery
+                key={`${String(layer.id)}-${String(gallery.filter)}`}
+                doc={id}
+                layer={layer}
+                catalogue={catalogue}
+                edit={edit}
+                fail={fail}
+                onPreview={setFilterPreview}
+                onClose={() => {
+                  setGallery(null);
+                }}
+              />
+            );
+          })()
+        ) : cameraRaw && active && catalogue ? (
           <CameraRawDialog
             key={active.id}
             doc={id}
@@ -686,6 +836,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
               fail={fail}
               maskView={maskView}
               setMaskView={setMaskView}
+              catalogue={catalogue}
+              missing={missing}
+              smart={smartActions}
             />
             <ChannelsPanel doc={id} state={state} fail={fail} />
           </aside>

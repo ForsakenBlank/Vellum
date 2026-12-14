@@ -239,7 +239,7 @@ export function transformTool(env: TransformToolEnv): ViewportTool {
           drag = { kind: "warp", k, from: p, start: t.warp.map((w) => [w[0], w[1]] as Pt) };
           return true;
         }
-        const hull = [0, 1, 2, 3].map((i) => t.warp?.[[0, 3, 15, 12][i] ?? 0] ?? [0, 0]) as Pt[];
+        const hull = [0, 1, 2, 3].map<Pt>((i) => t.warp?.[[0, 3, 15, 12][i] ?? 0] ?? [0, 0]);
         if (insideQuad(hull, p)) {
           drag = { kind: "move", from: p, start: t.corners, warp: t.warp, pivot: t.pivot };
           return true;
