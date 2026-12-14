@@ -29,7 +29,7 @@ use vellum_gpu::nodes::{self, blend::mode_param};
 use vellum_gpu::{BlendMode, ColorTransform, IRect, NodeRegistry, WorkingSpace};
 
 use crate::document::{Content, ImageDocument, Layer, LayerId};
-use crate::raster::{Channels, Raster};
+use crate::raster::{Channels, Depth, Raster, TileData, tile_of, tile_rect, tiles_under};
 
 /// what stands in for part of a document while something is being drawn
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +68,36 @@ pub struct FilterPreview {
     pub kind: String,
     #[serde(default)]
     pub params: std::collections::BTreeMap<String, vellum_gpu::ParamValue>,
+    /// where a before and after split sits, 0 to 1 across the canvas: left of it shows
+    /// the layer as it is, right of it with the filter. none shows the filter everywhere.
+    #[serde(default)]
+    pub split: Option<f32>,
+}
+
+/// a mask that is 0 left of the split (0 to 1 across the canvas) and 1 right of it. whole
+/// tiles share one buffer, so a big canvas costs a few tiles; only the tile column the
+/// split falls in is written.
+pub fn split_mask(canvas: IRect, split: f32) -> Raster {
+    let mut mask = Raster::gray(Depth::U8, 1.0);
+    let x = canvas.x + (canvas.w as f32 * split.clamp(0.0, 1.0)).round() as i32;
+    let edge = IRect::new(canvas.x, canvas.y, (x - canvas.x).max(0) as u32, canvas.h);
+    if edge.is_empty() {
+        return mask;
+    }
+    let zero = Arc::new(TileData::filled(Depth::U8, Channels::Gray, 0.0));
+    let tx_last = tile_of(edge.right() - 1, 0).0.0;
+    for (tx, ty) in tiles_under(edge) {
+        if tx < tx_last {
+            mask.set_tile(tx, ty, Some(zero.clone()));
+        }
+    }
+    // the last column holds the split itself, so it is written pixel by pixel
+    let from = tile_rect(tx_last, 0).x.max(edge.x);
+    mask.update(
+        IRect::new(from, edge.y, (edge.right() - from).max(0) as u32, edge.h),
+        |_, _, v| v[0] = 0.0,
+    );
+    mask
 }
 
 /// what a free transform shows before it is committed
@@ -237,26 +267,9 @@ impl Builder<'_> {
             }
             _ => node,
         };
-        let node = match &self.preview.filter {
-            Some(f) if f.layer == layer.id => {
-                let area = layer.bounds();
-                let anchor = if area.is_empty() {
-                    self.doc.canvas()
-                } else {
-                    area
-                };
-                match crate::smart::filter_node(
-                    &f.kind,
-                    &f.params,
-                    anchor,
-                    self.doc.canvas(),
-                    registry(),
-                ) {
-                    Some(n) => self.g.add(n.input(0, node)),
-                    None => node,
-                }
-            }
-            _ => node,
+        let node = {
+            let area = layer.bounds();
+            self.previewed(layer.id, node, area)
         };
         if let Some(t) = self.transforming(&Part::Pixels(layer.id)).cloned() {
             let sel = match (t.plan.lift, self.selection) {
@@ -289,7 +302,7 @@ impl Builder<'_> {
             )
         };
         if !s.filters_visible || s.filters.iter().all(|f| !f.visible) {
-            return node;
+            return self.previewed(id, node, s.bounds().translate(dx, dy));
         }
         let before = node;
         let area = s.bounds().translate(dx, dy);
@@ -315,7 +328,34 @@ impl Builder<'_> {
                     .input(2, m),
             );
         }
-        node
+        self.previewed(id, node, area)
+    }
+
+    /// `node` with the filter a dialog is showing on this layer, if there is one: all over,
+    /// or only right of the before and after split
+    fn previewed(&mut self, layer: LayerId, node: NodeId, area: IRect) -> NodeId {
+        let Some(f) = self.preview.filter.clone().filter(|f| f.layer == layer) else {
+            return node;
+        };
+        let canvas = self.doc.canvas();
+        let anchor = if area.is_empty() { canvas } else { area };
+        let Some(n) = crate::smart::filter_node(&f.kind, &f.params, anchor, canvas, registry())
+        else {
+            return node;
+        };
+        let after = self.g.add(n.input(0, node));
+        let Some(split) = f.split else {
+            return after;
+        };
+        let mask = self.source(RasterSource::new(split_mask(canvas, split)));
+        self.g.add(
+            Node::of(nodes::style::MixNode)
+                .param("masked", true)
+                .param("outside", 1.0)
+                .input(0, node)
+                .input(1, after)
+                .input(2, mask),
+        )
     }
 
     /// lands an adjustment's result: faded by opacity and fill through the layer's mask,
@@ -585,4 +625,36 @@ pub fn build_raw(doc: &ImageDocument, preview: &Preview) -> (Graph, NodeId) {
         )))
     });
     (b.g, top)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_split_mask_is_zero_left_of_the_split_and_one_right_of_it() {
+        let canvas = IRect::new(0, 0, 1000, 40);
+        let mask = split_mask(canvas, 0.6);
+        for x in [0, 255, 256, 599] {
+            assert_eq!(mask.get(x, 10, 0), 0.0, "x {x}");
+        }
+        for x in [600, 601, 767, 999] {
+            assert_eq!(mask.get(x, 10, 0), 1.0, "x {x}");
+        }
+        // a split at either end is all after or all before
+        assert_eq!(split_mask(canvas, 0.0).get(0, 0, 0), 1.0);
+        assert_eq!(split_mask(canvas, 1.0).get(999, 0, 0), 0.0);
+    }
+
+    #[test]
+    fn a_big_canvas_splits_with_a_few_shared_tiles() {
+        let canvas = IRect::new(0, 0, 30_000, 30_000);
+        let mask = split_mask(canvas, 0.5);
+        assert_eq!(mask.get(14_999, 20_000, 0), 0.0);
+        assert_eq!(mask.get(15_000, 20_000, 0), 1.0);
+        // whole tiles left of the split are one shared buffer
+        let a = mask.tile(0, 0).unwrap();
+        let b = mask.tile(10, 40).unwrap();
+        assert!(Arc::ptr_eq(&a.data, &b.data));
+    }
 }

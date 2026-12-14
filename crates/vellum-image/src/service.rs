@@ -965,6 +965,17 @@ mod tests {
         assert!((back.layers[0].raster().unwrap().get(5, 5, 1) - 200.0 / 255.0).abs() < 1e-6);
     }
 
+    /// the catalogue the e2e fake backend answers with, so its controls are the real ones
+    fn write_catalogue_fixture(cat: &NodeCatalogue) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/e2e/fixtures/catalogue.json");
+        let mut text = serde_json::to_string_pretty(cat).unwrap();
+        text.push('\n');
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+
     #[test]
     fn phase_six_calls_work_through_the_service() {
         let (dir, app, service) = start();
@@ -985,6 +996,13 @@ mod tests {
 
         let cat = service.catalogue();
         assert!(cat.nodes.iter().any(|n| n.id == "effect.camera_raw"));
+        assert!(cat.filters.iter().any(|f| f.id == "camera_raw"));
+        write_catalogue_fixture(&cat);
+
+        // the histogram of a flat blue picture has one spike in blue
+        let hist = service.histogram(&id, None).unwrap();
+        assert_eq!(hist.blue.iter().filter(|c| **c > 0).count(), 1);
+        assert_eq!(hist.red.len(), 256);
         assert!(cat.filters.len() > 25 && !cat.presets.is_empty() && !cat.styles.is_empty());
 
         let thumbs = service
@@ -1010,6 +1028,7 @@ mod tests {
                     layer,
                     kind: "effect.invert".into(),
                     params: Default::default(),
+                    split: Some(0.5),
                 }),
                 ..Default::default()
             },

@@ -560,6 +560,41 @@ pub fn below(doc: &ImageDocument, id: LayerId) -> ImageDocument {
     out
 }
 
+/// how many pixels have each of the 256 values, as the curves and levels editors draw
+/// behind their graphs
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Histogram {
+    pub luminosity: Vec<u32>,
+    pub red: Vec<u32>,
+    pub green: Vec<u32>,
+    pub blue: Vec<u32>,
+}
+
+/// a histogram of straight srgb rgba8 pixels, ignoring the see through ones
+pub fn histogram_of(rgba: &[u8]) -> Histogram {
+    let mut h = Histogram {
+        luminosity: vec![0; 256],
+        red: vec![0; 256],
+        green: vec![0; 256],
+        blue: vec![0; 256],
+    };
+    for p in rgba.chunks_exact(4) {
+        if p[3] < 128 {
+            continue;
+        }
+        let (r, g, b) = (p[0] as usize, p[1] as usize, p[2] as usize);
+        h.red[r] += 1;
+        h.green[g] += 1;
+        h.blue[b] += 1;
+        // the same weights the auto buttons use
+        let l = (0.3 * r as f32 + 0.59 * g as f32 + 0.11 * b as f32).round() as usize;
+        h.luminosity[l.min(255)] += 1;
+    }
+    h
+}
+
 /// up to about 200 thousand evenly spread straight colours of what the layers show
 fn samples(doc: &ImageDocument) -> Result<Vec<[f32; 4]>, String> {
     let canvas = doc.canvas();
@@ -840,6 +875,23 @@ mod tests {
                 assert!(info.params.iter().any(|s| s.id == k), "{} {}", p.name, k);
             }
         }
+    }
+
+    #[test]
+    fn histogram_counts_each_channel_and_skips_see_through_pixels() {
+        let px = [
+            255, 0, 0, 255, // red
+            255, 0, 0, 255, // red again
+            0, 0, 255, 255, // blue
+            9, 9, 9, 0, // see through, not counted
+        ];
+        let h = histogram_of(&px);
+        assert_eq!(h.red[255], 2);
+        assert_eq!(h.red[0], 1);
+        assert_eq!(h.blue[255], 1);
+        assert_eq!(h.green[0], 3);
+        assert_eq!(h.luminosity.iter().sum::<u32>(), 3);
+        assert_eq!(h.luminosity[77], 2);
     }
 
     #[test]

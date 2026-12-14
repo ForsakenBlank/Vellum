@@ -236,6 +236,25 @@ pub fn image_catalogue(state: State<'_, AppState>) -> NodeCatalogue {
     state.images.catalogue()
 }
 
+/// a built in look for colour lookup layers
+#[tauri::command]
+pub fn image_look(
+    state: State<'_, AppState>,
+    name: String,
+) -> IpcResult<vellum_image::adjustments::LutTable> {
+    state.images.look(&name).map_err(IpcError::Invalid)
+}
+
+/// how many pixels have each value, of what is under a layer or of the whole picture
+#[tauri::command]
+pub async fn image_histogram(
+    state: State<'_, AppState>,
+    document: String,
+    layer: Option<LayerId>,
+) -> IpcResult<vellum_image::adjustments::Histogram> {
+    off_main(&state, move |images| images.histogram(&document, layer)).await
+}
+
 /// filter gallery thumbnails as one binary blob: width, height, rgba8 for each
 #[tauri::command]
 pub async fn image_filter_thumbnails(

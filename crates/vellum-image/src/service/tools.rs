@@ -92,6 +92,34 @@ impl ImageService {
         }
     }
 
+    /// one of the built in looks for colour lookup, as a table
+    pub fn look(&self, name: &str) -> Result<adjustments::LutTable, String> {
+        adjustments::LOOKS
+            .iter()
+            .find(|l| **l == name)
+            .map(|l| adjustments::LutTable {
+                name: (*l).to_owned(),
+                cube: adjustments::look_cube(l),
+            })
+            .ok_or_else(|| format!("Vellum has no look called {name}."))
+    }
+
+    /// what the pixels under an adjustment layer look like, or the whole picture when no
+    /// layer is given: the histogram behind the curves and levels graphs
+    pub fn histogram(
+        &self,
+        id: &str,
+        layer: Option<LayerId>,
+    ) -> Result<adjustments::Histogram, String> {
+        let doc = self.read(id, ImageDocument::clone)?;
+        let seen = match layer {
+            Some(l) => adjustments::below(&doc, l),
+            None => doc,
+        };
+        let (_, _, px) = crate::flatten::thumbnail(&seen, None, false, 512)?;
+        Ok(adjustments::histogram_of(&px))
+    }
+
     /// small pictures of the document with each filter on it, for the filter gallery:
     /// width, height and rgba8 for each, one after another (little endian sizes)
     pub fn filter_thumbnails(

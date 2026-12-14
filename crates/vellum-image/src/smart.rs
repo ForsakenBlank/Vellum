@@ -320,6 +320,13 @@ pub fn gallery() -> Vec<FilterEntry> {
             &[],
         ),
         entry(
+            "camera_raw",
+            "Camera Raw",
+            "Camera Raw",
+            "effect.camera_raw",
+            &[],
+        ),
+        entry(
             "pixelate.mosaic",
             "Mosaic",
             "Pixelate",

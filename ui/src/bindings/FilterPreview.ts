@@ -9,4 +9,9 @@ export type FilterPreview = { layer: LayerId,
 /**
  * the render node
  */
-kind: string, params: { [key in string]: ParamValue }, };
+kind: string, params: { [key in string]: ParamValue }, 
+/**
+ * where a before and after split sits, 0 to 1 across the canvas: left of it shows
+ * the layer as it is, right of it with the filter. none shows the filter everywhere.
+ */
+split: number | null, };

@@ -110,6 +110,8 @@ pub fn run() {
             image::image_transform,
             image::image_export,
             image::image_catalogue,
+            image::image_histogram,
+            image::image_look,
             image::image_filter_thumbnails,
             image::image_warp_begin,
             image::image_liquify,
