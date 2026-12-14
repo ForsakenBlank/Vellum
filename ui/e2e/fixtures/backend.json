@@ -476,6 +476,24 @@
     },
     {
       "category": "Layers",
+      "description": "Open the smart object's picture in its own tab. Save it there to update the layer.",
+      "kind": "image.smart.edit_contents",
+      "title": "Edit smart object contents"
+    },
+    {
+      "category": "Layers",
+      "description": "Point a smart object at a picture file, when the one it followed is gone.",
+      "kind": "image.smart.relink",
+      "title": "Relink to file"
+    },
+    {
+      "category": "Layers",
+      "description": "Read a linked smart object's file again.",
+      "kind": "image.smart.update",
+      "title": "Update from file"
+    },
+    {
+      "category": "Layers",
       "description": "Remove the current layer's style.",
       "kind": "image.style.clear",
       "title": "Clear layer style"

@@ -620,6 +620,15 @@ app_commands! {
     ConvertToSmart = "image.smart.convert", "Layers", "Convert to smart object",
         "Keep the layer's pixels safe through transforms and filters.",
         |ctx| { ui(ctx, "image.smart.convert") }
+    EditSmartContents = "image.smart.edit_contents", "Layers", "Edit smart object contents",
+        "Open the smart object's picture in its own tab. Save it there to update the layer.",
+        |ctx| { ui(ctx, "image.smart.edit_contents") }
+    UpdateSmart = "image.smart.update", "Layers", "Update from file",
+        "Read a linked smart object's file again.",
+        |ctx| { ui(ctx, "image.smart.update") }
+    RelinkSmart = "image.smart.relink", "Layers", "Relink to file",
+        "Point a smart object at a picture file, when the one it followed is gone.",
+        |ctx| { ui(ctx, "image.smart.relink") }
     Rasterize = "image.layer.rasterize", "Layers", "Rasterize layer",
         "Turn a text, shape, fill or smart object layer into plain pixels.",
         |ctx| { ui(ctx, "image.layer.rasterize") }

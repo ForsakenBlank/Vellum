@@ -19,6 +19,7 @@ import {
   filtersShowing,
   galleryEntries,
   parseFilterThumbnails,
+  placePoints,
   settingsFor,
   thumbnailBatches,
   visibleEntries,
@@ -162,6 +163,21 @@ describe("a filter's settings", () => {
     }
     expect(controlsFor(catalogue, "effect.not_a_node")).toEqual([]);
     expect(controlsFor(null, "effect.gaussian_blur")).toEqual([]);
+  });
+
+  it("puts points the filter was not given in the middle of the layer, like the engine", () => {
+    const area = { x: 10, y: 20, w: 100, h: 40 };
+    const iris = controlsFor(catalogue, "effect.focus_blur");
+    const placed = placePoints(iris, {}, area);
+    expect(placed.center).toEqual({ type: "point", value: [60, 40] });
+    expect(placed.end).toEqual({ type: "point", value: [60, 60] });
+    // a point somebody set is left alone
+    const kept = placePoints(iris, { center: { type: "point", value: [1, 2] } }, area);
+    expect(kept.center).toEqual({ type: "point", value: [1, 2] });
+    // filters without points gain nothing
+    expect(placePoints(controlsFor(catalogue, "effect.gaussian_blur"), {}, area)).toEqual({});
+    const flare = placePoints(controlsFor(catalogue, "effect.lens_flare"), {}, area);
+    expect(flare.position).toEqual({ type: "point", value: [60, 40] });
   });
 
   it("names filters from the catalogue and falls back to the id", () => {

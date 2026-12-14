@@ -130,6 +130,9 @@ pub struct ImageService {
     inner: Arc<Inner>,
 }
 
+/// set on the layer id of a thumbnail request that wants a smart object's filter mask
+pub const FILTER_MASK_BIT: u32 = 1 << 31;
+
 fn failed(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
@@ -768,8 +771,16 @@ impl ImageService {
         let doc = self.read(id, ImageDocument::clone)?;
         let mut out = Vec::new();
         for &(layer, mask) in layers {
-            let only = (layer != 0).then_some(LayerId(layer));
-            let Ok((w, h, px)) = flatten::thumbnail(&doc, only, mask, size.clamp(8, 512)) else {
+            // a layer id with the top bit set asks for that smart object's filter mask
+            let filter_mask = mask && layer & FILTER_MASK_BIT != 0;
+            let plain = layer & !FILTER_MASK_BIT;
+            let only = (plain != 0).then_some(LayerId(plain));
+            let size = size.clamp(8, 512);
+            let picture = match only {
+                Some(id) if filter_mask => flatten::filter_mask_thumbnail(&doc, id, size),
+                _ => flatten::thumbnail(&doc, only, mask, size),
+            };
+            let Ok((w, h, px)) = picture else {
                 continue;
             };
             out.extend_from_slice(&layer.to_le_bytes());
@@ -1109,6 +1120,47 @@ mod tests {
             vellum_core::jobs::JobState::Completed
         );
         assert!(crate::psd::open(&psd).is_ok());
+    }
+
+    #[test]
+    fn smart_filter_masks_have_thumbnails_of_their_own() {
+        let (_dir, app, service) = start();
+        let info = service
+            .new_document(
+                &NewImage {
+                    title: Some("masks".into()),
+                    width: 64,
+                    height: 48,
+                    depth: Depth::U8,
+                    background: Some([0.4, 0.6, 0.9, 1.0]),
+                },
+                "main",
+            )
+            .unwrap();
+        let id = info.id;
+        let rec = |kind: &str, params: serde_json::Value| CommandRecord::new(kind, params);
+        let layer_id = service.read(&id, |d| d.layers[0].id).unwrap();
+        app.documents
+            .execute(&id, &rec("image.smart.convert", serde_json::json!({})))
+            .unwrap();
+        app.documents
+            .execute(
+                &id,
+                &rec(
+                    "image.smart.filter.add",
+                    serde_json::json!({ "entry": "stylize.emboss" }),
+                ),
+            )
+            .unwrap();
+        // a smart object's filter mask is asked for with the top bit of the layer id
+        let masks = service
+            .thumbnails(&id, &[(layer_id.0 | FILTER_MASK_BIT, true)], 32)
+            .unwrap();
+        assert_eq!(&masks[0..4], &(layer_id.0 | FILTER_MASK_BIT).to_le_bytes());
+        assert!(masks.len() > 13);
+        // a layer without one is left out of the answer
+        let none = service.thumbnails(&id, &[(99 | FILTER_MASK_BIT, true)], 32);
+        assert!(none.unwrap().is_empty());
     }
 
     #[test]

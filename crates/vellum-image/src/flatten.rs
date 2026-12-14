@@ -122,6 +122,46 @@ pub fn merged(doc: &ImageDocument, rect: IRect, depth: Depth) -> Result<Raster, 
     Ok(out)
 }
 
+/// a mask as a grey picture of `rect` at a mip level, white where it is 1
+fn grey_picture(raster: &Raster, rect: IRect, level: u32) -> (u32, u32, Vec<u8>) {
+    let fill = (raster.fill().clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut out = vec![fill; rect.area() as usize * 4];
+    out.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p[3] = 255);
+    if let Some(px) = raster.read_level(rect, level) {
+        for y in px.rect.y..px.rect.bottom() {
+            for x in px.rect.x..px.rect.right() {
+                let i = ((y - px.rect.y) as u32 * px.rect.w + (x - px.rect.x) as u32) as usize;
+                let v = (px.get(i)[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                let o = (((y - rect.y) as u32 * rect.w + (x - rect.x) as u32) * 4) as usize;
+                out[o..o + 3].fill(v);
+            }
+        }
+    }
+    (rect.w, rect.h, out)
+}
+
+/// a small picture of a smart object's filter mask, at most `max` pixels on its long side
+pub fn filter_mask_thumbnail(
+    doc: &ImageDocument,
+    id: crate::document::LayerId,
+    max: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let canvas = doc.canvas();
+    let mut level = 0;
+    while level < 16 && canvas.at_level(level).w.max(canvas.at_level(level).h) > max.max(1) {
+        level += 1;
+    }
+    let raster = doc
+        .layer(id)
+        .and_then(|l| l.smart())
+        .and_then(|s| s.filter_mask.as_ref())
+        .ok_or("That layer has no filter mask.")?;
+    Ok(grey_picture(raster, canvas.at_level(level), level))
+}
+
 /// a small picture of the document, or of one layer, or of one layer's mask, at most
 /// `max` pixels on its long side: straight srgb rgba8 with its width and height
 pub fn thumbnail(
@@ -140,25 +180,9 @@ pub fn thumbnail(
         let raster = only
             .and_then(|id| doc.layer(id))
             .and_then(|l| l.mask.as_ref())
-            .map(|m| m.raster.clone())
+            .map(|m| &m.raster)
             .ok_or("That layer has no mask.")?;
-        let fill = (raster.fill().clamp(0.0, 1.0) * 255.0).round() as u8;
-        let mut out = vec![fill; rect.area() as usize * 4];
-        out.as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .for_each(|p| p[3] = 255);
-        if let Some(px) = raster.read_level(rect, level) {
-            for y in px.rect.y..px.rect.bottom() {
-                for x in px.rect.x..px.rect.right() {
-                    let i = ((y - px.rect.y) as u32 * px.rect.w + (x - px.rect.x) as u32) as usize;
-                    let v = (px.get(i)[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    let o = (((y - rect.y) as u32 * rect.w + (x - rect.x) as u32) * 4) as usize;
-                    out[o..o + 3].fill(v);
-                }
-            }
-        }
-        return Ok((rect.w, rect.h, out));
+        return Ok(grey_picture(raster, rect, level));
     }
     let mut view = doc.clone();
     view.quick_mask = false;

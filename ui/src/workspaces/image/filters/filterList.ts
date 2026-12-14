@@ -74,6 +74,26 @@ export function settingsFor(entry: FilterEntry, edits: Params): Params {
   return { ...entry.params, ...edits };
 }
 
+/**
+ * points the filter has not been given yet, put where the engine would put them: the
+ * middle of the layer, and for `end` the middle of its bottom edge. showing the real
+ * numbers means the point controls do not claim the top left corner.
+ */
+export function placePoints(
+  controls: readonly Control[],
+  params: Params,
+  area: { x: number; y: number; w: number; h: number },
+): Params {
+  const out = { ...params };
+  const mid: [number, number] = [area.x + area.w / 2, area.y + area.h / 2];
+  for (const c of controls) {
+    if (c.kind.type !== "point" || out[c.id]) continue;
+    if (c.id === "center" || c.id === "position") out[c.id] = { type: "point", value: mid };
+    else if (c.id === "end") out[c.id] = { type: "point", value: [mid[0], area.y + area.h] };
+  }
+  return out;
+}
+
 /** the controls for a filter, built from its render node in the catalogue */
 export function controlsFor(catalogue: NodeCatalogue | null, kind: string): Control[] {
   const info = catalogue?.nodes.find((n) => n.id === kind);
