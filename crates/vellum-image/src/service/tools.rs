@@ -15,7 +15,7 @@ use vellum_gpu::graph::NodeInfo;
 use vellum_gpu::{BackendChoice, IRect, ParamValue, Precision};
 use vellum_media::Control;
 
-use super::{ImageService, failed};
+use super::{ContentsLink, ImageService, failed};
 use crate::commands::Cmd;
 use crate::compose::{self, Preview, registry};
 use crate::document::{ImageDocument, LayerId};
@@ -381,6 +381,108 @@ impl ImageService {
                 Ok(serde_json::Value::Null)
             },
         ))
+    }
+
+    /// smart objects whose linked file is gone from disk
+    pub fn missing_links(&self, id: &str) -> Result<Vec<LayerId>, String> {
+        self.read(id, |d| {
+            d.all_layers()
+                .into_iter()
+                .filter(|l| {
+                    l.smart()
+                        .and_then(|s| s.linked.as_deref())
+                        .is_some_and(|p| !Path::new(p).exists())
+                })
+                .map(|l| l.id)
+                .collect()
+        })
+    }
+
+    /// opens a smart object's pixels as a document of their own. saving that document
+    /// replaces the smart object's contents, as one step in the document it came from.
+    pub fn open_contents(
+        &self,
+        id: &str,
+        layer: LayerId,
+        window: &str,
+    ) -> Result<vellum_core::documents::DocumentInfo, String> {
+        let known = {
+            let links = self.inner.contents.lock();
+            links
+                .iter()
+                .find(|(inner, l)| {
+                    l.parent == id && l.layer == layer && self.app().documents.is_open(inner)
+                })
+                .map(|(inner, _)| inner.clone())
+        };
+        if let Some(inner) = known {
+            return self.app().documents.info(&inner).map_err(failed);
+        }
+        let (name, source, w, h, depth, color) = self.read(id, |d| {
+            let l = d.layer(layer).ok_or("That layer is gone.")?;
+            let s = l
+                .smart()
+                .ok_or_else(|| format!("{} is not a smart object.", l.name))?;
+            Ok::<_, String>((
+                l.name.clone(),
+                s.source.clone(),
+                s.width,
+                s.height,
+                d.depth,
+                d.color.clone(),
+            ))
+        })??;
+        let mut doc = ImageDocument::empty(format!("{name} contents"), w, h, depth);
+        doc.color = color;
+        let layer_id = doc.new_id();
+        doc.layers
+            .push(crate::document::Layer::pixels(layer_id, "Contents", source));
+        doc.active = Some(layer_id);
+        let meta = vellum_core::documents::DocumentMeta {
+            path: None,
+            kind: Some(vellum_core::files::FileKind::Image),
+            workspace: vellum_core::files::Workspace::Image,
+            tool: None,
+            inputs: Vec::new(),
+            window: window.to_owned(),
+        };
+        let info = self.app().documents.open(doc, meta).map_err(failed)?;
+        self.inner.contents.lock().insert(
+            info.id.clone(),
+            ContentsLink {
+                parent: id.to_owned(),
+                layer,
+            },
+        );
+        Ok(info)
+    }
+
+    /// the contents document's pixels, merged, become the smart object's source
+    pub(super) fn save_contents(&self, id: &str, link: &ContentsLink) -> Result<(), String> {
+        if !self.app().documents.is_open(&link.parent) {
+            return Err(
+                "The document these contents came from is closed. Export them as a picture instead."
+                    .into(),
+            );
+        }
+        let (pixels, w, h) = self.read(id, |d| {
+            if d.loading.is_some() {
+                return Err("The picture is still opening.".to_owned());
+            }
+            let canvas = d.canvas();
+            crate::flatten::merged(d, canvas, d.depth).map(|r| (r, canvas.w, canvas.h))
+        })??;
+        let cmd = crate::layer_ops::ReplaceContents {
+            id: Some(link.layer),
+            path: None,
+            pixels: Some((pixels, w, h)),
+        };
+        self.app()
+            .documents
+            .execute_command::<ImageDocument>(&link.parent, Box::new(Cmd::new(cmd)))
+            .map_err(failed)?;
+        self.refresh(&link.parent);
+        self.app().documents.mark_saved(id).map_err(failed)
     }
 
     /// saves a photoshop file (psb when the path says so) as a job

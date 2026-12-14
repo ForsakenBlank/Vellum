@@ -114,6 +114,15 @@ struct Inner {
     display: DisplayFn,
     live: Mutex<HashMap<String, Live>>,
     untitled: Mutex<u32>,
+    /// open "edit contents" documents, by their id: where saving them sends the pixels
+    contents: Mutex<HashMap<String, ContentsLink>>,
+}
+
+/// the smart object an "edit contents" document came from
+#[derive(Clone)]
+struct ContentsLink {
+    parent: String,
+    layer: LayerId,
 }
 
 #[derive(Clone)]
@@ -143,6 +152,7 @@ impl ImageService {
                 display,
                 live: Mutex::default(),
                 untitled: Mutex::new(0),
+                contents: Mutex::default(),
             }),
         };
         let opener = service.clone();
@@ -321,6 +331,12 @@ impl ImageService {
 
     /// `file.save`: saves to the document's `.vellum` file, or asks where to save
     pub fn save(&self, id: &str) -> Result<SaveOutcome, String> {
+        // the contents of a smart object save into the smart object, not into a file
+        let link = self.inner.contents.lock().get(id).cloned();
+        if let Some(link) = link {
+            self.save_contents(id, &link)?;
+            return Ok(SaveOutcome::Started);
+        }
         let info = self.app().documents.info(id).map_err(failed)?;
         match info.path.map(PathBuf::from) {
             Some(path)
@@ -1029,6 +1045,7 @@ mod tests {
                     kind: "effect.invert".into(),
                     params: Default::default(),
                     split: Some(0.5),
+                    replace: None,
                 }),
                 ..Default::default()
             },
@@ -1089,5 +1106,82 @@ mod tests {
             vellum_core::jobs::JobState::Completed
         );
         assert!(crate::psd::open(&psd).is_ok());
+    }
+
+    #[test]
+    fn smart_object_contents_open_in_their_own_document_and_save_back() {
+        let (dir, app, service) = start();
+        let info = service
+            .new_document(
+                &NewImage {
+                    title: Some("parent".into()),
+                    width: 40,
+                    height: 30,
+                    depth: Depth::U8,
+                    background: Some([1.0, 0.0, 0.0, 1.0]),
+                },
+                "main",
+            )
+            .unwrap();
+        let parent = info.id.clone();
+        let rec = |kind: &str, params: serde_json::Value| CommandRecord::new(kind, params);
+        app.documents
+            .execute(&parent, &rec("image.smart.convert", serde_json::json!({})))
+            .unwrap();
+        let layer = service.read(&parent, |d| d.layers[0].id).unwrap();
+
+        let inner = service.open_contents(&parent, layer, "main").unwrap();
+        assert!(inner.title.contains("contents"));
+        // asking again shows the tab that is already open
+        assert_eq!(
+            service.open_contents(&parent, layer, "main").unwrap().id,
+            inner.id
+        );
+
+        // paint the contents blue, save: the parent's smart object follows, as one step
+        let inner_layer = service.read(&inner.id, |d| d.layers[0].id).unwrap();
+        service
+            .read(&inner.id, |d| assert_eq!(d.width, 40))
+            .unwrap();
+        app.documents
+            .execute(
+                &inner.id,
+                &rec(
+                    "image.fill.add",
+                    serde_json::json!({ "fill": { "type": "solid", "color": [0.0, 0.0, 1.0, 1.0] } }),
+                ),
+            )
+            .unwrap();
+        let _ = inner_layer;
+        let before = app.documents.history(&parent).unwrap().entries.len();
+        assert_eq!(service.save(&inner.id).unwrap(), SaveOutcome::Started);
+        let after = app.documents.history(&parent).unwrap().entries.len();
+        assert_eq!(after, before + 1);
+        let blue = service
+            .read(&parent, |d| {
+                let s = d.layer(layer).and_then(|l| l.smart()).unwrap();
+                s.source.get(5, 5, 2)
+            })
+            .unwrap();
+        assert!(blue > 0.9, "the contents arrived: {blue}");
+        assert!(!app.documents.info(&inner.id).unwrap().dirty);
+
+        // a linked object whose file is gone is reported until it is relinked
+        let file = dir.path().join("logo.png");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 255, 0, 255]))
+            .save(&file)
+            .unwrap();
+        let job = service.place(&parent, &file, true).unwrap();
+        assert_eq!(
+            wait(&app, job).state,
+            vellum_core::jobs::JobState::Completed
+        );
+        assert!(service.missing_links(&parent).unwrap().is_empty());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(service.missing_links(&parent).unwrap().len(), 1);
+
+        // closing the parent makes saving the contents say why it cannot
+        app.documents.close(&parent).unwrap();
+        assert!(service.save(&inner.id).is_err());
     }
 }

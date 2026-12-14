@@ -72,6 +72,10 @@ pub struct FilterPreview {
     /// the layer as it is, right of it with the filter. none shows the filter everywhere.
     #[serde(default)]
     pub split: Option<f32>,
+    /// a smart filter on the layer that this one stands in for while its dialog is open:
+    /// the stored filter is drawn with `kind` and `params` instead of drawing a new one on top
+    #[serde(default)]
+    pub replace: Option<u32>,
 }
 
 /// a mask that is 0 left of the split (0 to 1 across the canvas) and 1 right of it. whole
@@ -301,15 +305,27 @@ impl Builder<'_> {
                     .input(0, src),
             )
         };
-        if !s.filters_visible || s.filters.iter().all(|f| !f.visible) {
-            return self.previewed(id, node, s.bounds().translate(dx, dy));
+        // a filter being edited shows even while hidden, with the dialog's settings
+        let swap = self
+            .preview
+            .filter
+            .clone()
+            .filter(|p| p.layer == id && p.replace.is_some());
+        let shown = |f: &crate::smart::SmartFilter| {
+            f.visible || swap.as_ref().is_some_and(|p| p.replace == Some(f.id))
+        };
+        if (!s.filters_visible && swap.is_none()) || !s.filters.iter().any(shown) {
+            return node;
         }
         let before = node;
         let area = s.bounds().translate(dx, dy);
         let canvas = self.doc.canvas();
-        for f in s.filters.iter().filter(|f| f.visible) {
-            let Some(n) = crate::smart::filter_node(&f.kind, &f.params, area, canvas, registry())
-            else {
+        for f in s.filters.iter().filter(|f| shown(f)) {
+            let (kind, params) = match &swap {
+                Some(p) if p.replace == Some(f.id) => (&p.kind, &p.params),
+                _ => (&f.kind, &f.params),
+            };
+            let Some(n) = crate::smart::filter_node(kind, params, area, canvas, registry()) else {
                 continue;
             };
             let after = self.g.add(n.input(0, node));
@@ -328,13 +344,18 @@ impl Builder<'_> {
                     .input(2, m),
             );
         }
-        self.previewed(id, node, area)
+        node
     }
 
     /// `node` with the filter a dialog is showing on this layer, if there is one: all over,
     /// or only right of the before and after split
     fn previewed(&mut self, layer: LayerId, node: NodeId, area: IRect) -> NodeId {
-        let Some(f) = self.preview.filter.clone().filter(|f| f.layer == layer) else {
+        let Some(f) = self
+            .preview
+            .filter
+            .clone()
+            .filter(|f| f.layer == layer && f.replace.is_none())
+        else {
             return node;
         };
         let canvas = self.doc.canvas();

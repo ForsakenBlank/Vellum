@@ -14,4 +14,9 @@ kind: string, params: { [key in string]: ParamValue },
  * where a before and after split sits, 0 to 1 across the canvas: left of it shows
  * the layer as it is, right of it with the filter. none shows the filter everywhere.
  */
-split: number | null, };
+split: number | null, 
+/**
+ * a smart filter on the layer that this one stands in for while its dialog is open:
+ * the stored filter is drawn with `kind` and `params` instead of drawing a new one on top
+ */
+replace: number | null, };

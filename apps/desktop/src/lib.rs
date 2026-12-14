@@ -123,6 +123,8 @@ pub fn run() {
             image::image_download_font,
             image::image_missing_fonts,
             image::image_place,
+            image::image_missing_links,
+            image::image_open_contents,
             image::image_save_psd,
             image::image_export_layers,
             image::image_export_artboards,

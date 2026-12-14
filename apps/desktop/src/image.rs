@@ -350,6 +350,29 @@ pub async fn image_missing_fonts(
     off_main(&state, move |images| images.missing_fonts(&document)).await
 }
 
+/// smart objects whose linked file has gone missing
+#[tauri::command]
+pub async fn image_missing_links(
+    state: State<'_, AppState>,
+    document: String,
+) -> IpcResult<Vec<LayerId>> {
+    off_main(&state, move |images| images.missing_links(&document)).await
+}
+
+/// opens a smart object's pixels in a tab of their own; saving it updates the smart object
+#[tauri::command]
+pub async fn image_open_contents(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    window: String,
+) -> IpcResult<DocumentInfo> {
+    off_main(&state, move |images| {
+        images.open_contents(&document, layer, &window)
+    })
+    .await
+}
+
 /// places a picture file as a smart object, embedded or linked
 #[tauri::command]
 pub fn image_place(

@@ -952,6 +952,74 @@ mod tests {
     }
 
     #[test]
+    fn a_smart_filter_being_edited_previews_in_its_place() {
+        use crate::compose::{self, FilterPreview, Preview};
+        use vellum_gpu::engine::RenderRequest;
+        use vellum_gpu::{BackendChoice, Precision};
+
+        let shown = |doc: &ImageDocument, preview: &Preview| -> [f32; 3] {
+            let (g, top) = compose::build(doc, preview);
+            let req = RenderRequest::new(top, IRect::new(10, 10, 1, 1))
+                .working(doc.working())
+                .precision(Precision::F32)
+                .backend(BackendChoice::Cpu);
+            let img = flatten::engine().render_image(&g, &req).expect("render");
+            let p = img.data[0];
+            [p[0], p[1], p[2]]
+        };
+        let mut doc = photo();
+        let mut h = History::new(HistoryLimits::default());
+        run(
+            &mut h,
+            &mut doc,
+            "image.smart.convert",
+            serde_json::json!({}),
+        );
+        run(
+            &mut h,
+            &mut doc,
+            "image.smart.filter.add",
+            serde_json::json!({ "entry": "blur.gaussian" }),
+        );
+        let layer = doc.active.expect("active");
+        let fid = doc
+            .layer(layer)
+            .and_then(|l| l.smart())
+            .expect("smart")
+            .filters[0]
+            .id;
+        let own = pixel(&doc, 10, 10);
+        let invert = |replace| Preview {
+            filter: Some(FilterPreview {
+                layer,
+                kind: "effect.invert".into(),
+                params: Default::default(),
+                split: None,
+                replace,
+            }),
+            ..Default::default()
+        };
+        // standing in for the stored filter: the picture inverted, with no blur left in it
+        let swapped = shown(&doc, &invert(Some(fid)));
+        let source = doc.layer(layer).and_then(|l| l.smart()).expect("smart");
+        let raw = source.source.get(10, 10, 0);
+        assert!((swapped[0] - (1.0 - raw)).abs() < 0.01);
+        // drawn on top instead, the blur is still there underneath
+        let stacked = shown(&doc, &invert(None));
+        assert!((stacked[0] - (1.0 - own[0])).abs() < 0.01);
+        // a hidden filter shows while its dialog is open
+        run(
+            &mut h,
+            &mut doc,
+            "image.smart.filter.set",
+            serde_json::json!({ "filter": fid, "visible": false }),
+        );
+        assert!((shown(&doc, &invert(Some(fid)))[0] - (1.0 - raw)).abs() < 0.01);
+        // nothing of it reached the document
+        assert!((pixel(&doc, 10, 10)[0] - raw).abs() < 0.01);
+    }
+
+    #[test]
     fn smart_objects_keep_quality_through_shrinking() {
         let mut doc = photo();
         let mut h = History::new(HistoryLimits::default());
