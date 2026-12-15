@@ -34,10 +34,11 @@ import { type Thumb, cycle, findLayer, parseThumbnails, stepHardness, stepSize }
 import { LayersPanel, type SmartActions } from "./LayersPanel";
 import { Navigator } from "./Navigator";
 import { OptionsBar } from "./OptionsBar";
+import { HEAL_KINDS, TONE_KINDS } from "./retouch/retouchModel";
 import { useAids, useSessions } from "./session";
 import { ChannelsPanel, ColorPanel } from "./SidePanels";
 import { CanvasSizeDialog, ExportDialog, GridDialog, ImageSizeDialog } from "./sizeDialogs";
-import { useImageTools } from "./store";
+import { brushOf, useImageTools } from "./store";
 import { Toolbox } from "./Toolbox";
 import { drawAnts, latest, makeTool } from "./tools";
 import { useViewCamera } from "./viewCamera";
@@ -232,7 +233,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     const brushPatch = (patch: { size?: number; hardness?: number }) => {
       t().setBrush(patch);
     };
-    const current = () => (t().tool === "eraser" ? t().eraser : t().brush);
+    const current = () => brushOf(t());
     return registerUiHandlers({
       "image.tool.move": () => {
         set({ tool: "move" });
@@ -278,6 +279,24 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       "image.tool.zoom": () => {
         set({ tool: "zoom" });
+      },
+      "image.tool.clone": () => {
+        set({ tool: "clone" });
+      },
+      "image.tool.heal": () => {
+        set({ tool: "heal" });
+      },
+      "image.tool.heal_cycle": () => {
+        set({ tool: "heal", healKind: cycle(HEAL_KINDS, t().healKind) });
+      },
+      "image.tool.dodge": () => {
+        set({ tool: "tone" });
+      },
+      "image.tool.dodge_cycle": () => {
+        set({ tool: "tone", toneKind: cycle(TONE_KINDS, t().toneKind) });
+      },
+      "image.tool.blur": () => {
+        set({ tool: "blur" });
       },
       "image.tool.crop": () => {
         set({ tool: "crop" });
@@ -683,7 +702,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const active = state.active === null ? undefined : findLayer(state.layers, state.active);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <OptionsBar state={state} fail={fail} />
+      <OptionsBar doc={id} state={state} fail={fail} />
       <div className="flex min-h-0 flex-1">
         <Toolbox
           quickMask={state.quickMask}

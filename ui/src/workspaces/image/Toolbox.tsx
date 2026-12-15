@@ -14,7 +14,19 @@ import {
   Wand2,
   ZoomIn,
   Blend,
+  Bandage,
   Crop,
+  Droplet,
+  Droplets,
+  Fingerprint,
+  Flame,
+  Grid2x2,
+  Scan,
+  ScanEye,
+  Sparkles,
+  Stamp,
+  Sun,
+  Triangle,
   Magnet,
   Spline,
   VenetianMask,
@@ -24,7 +36,14 @@ import {
 import { IconButton } from "../../components/Button";
 import { Tooltip } from "../../components/Tooltip";
 import { toHex } from "./geometry";
-import { type ToolId, type ToolState, useImageTools } from "./store";
+import {
+  type BlurKind,
+  type HealKind,
+  type ToneKind,
+  type ToolId,
+  type ToolState,
+  useImageTools,
+} from "./store";
 
 interface Entry {
   tool: ToolId;
@@ -32,6 +51,20 @@ interface Entry {
   label: string;
   icon: (t: ToolState) => LucideIcon;
 }
+
+const HEAL_ICONS: Record<HealKind, LucideIcon> = {
+  spot: Sparkles,
+  heal: Bandage,
+  patch: Grid2x2,
+  move: Scan,
+  redEye: ScanEye,
+};
+const TONE_ICONS: Record<ToneKind, LucideIcon> = { dodge: Sun, burn: Flame, sponge: Droplets };
+const BLUR_ICONS: Record<BlurKind, LucideIcon> = {
+  blur: Droplet,
+  sharpen: Triangle,
+  smudge: Fingerprint,
+};
 
 const entries: Entry[] = [
   { tool: "move", command: "image.tool.move", label: "Move tool", icon: () => Move },
@@ -72,6 +105,31 @@ const entries: Entry[] = [
     icon: (t) => (t.brushKind === "pencil" ? Pencil : Brush),
   },
   { tool: "eraser", command: "image.tool.eraser", label: "Eraser", icon: () => Eraser },
+  {
+    tool: "clone",
+    command: "image.tool.clone",
+    label: "Clone stamp: Alt click to pick where to copy from, then paint",
+    icon: () => Stamp,
+  },
+  {
+    tool: "heal",
+    command: "image.tool.heal",
+    label:
+      "Healing tools: spot healing, healing brush, patch, content-aware move and red eye. Shift J switches",
+    icon: (t) => HEAL_ICONS[t.healKind],
+  },
+  {
+    tool: "tone",
+    command: "image.tool.dodge",
+    label: "Dodge, burn and sponge. Shift O switches",
+    icon: (t) => TONE_ICONS[t.toneKind],
+  },
+  {
+    tool: "blur",
+    command: "image.tool.blur",
+    label: "Blur, sharpen and smudge",
+    icon: (t) => BLUR_ICONS[t.blurKind],
+  },
   {
     tool: "gradient",
     command: "image.tool.gradient",

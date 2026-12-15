@@ -19,6 +19,10 @@ export type ToolId =
   | "eraser"
   | "gradient"
   | "crop"
+  | "clone"
+  | "heal"
+  | "tone"
+  | "blur"
   | "hand"
   | "zoom";
 
@@ -28,6 +32,13 @@ export type WandKind = "wand" | "quick";
 export type BrushKind = "brush" | "pencil";
 export type FillKind = "gradient" | "bucket";
 export type CropKind = "crop" | "perspective";
+/** the healing group's tools, in the order shift J goes through them */
+export type HealKind = "spot" | "heal" | "patch" | "move" | "redEye";
+export type ToneKind = "dodge" | "burn" | "sponge";
+export type BlurKind = "blur" | "sharpen" | "smudge";
+/** patch heals the selection from where it is dragged to, or copies it there and heals it */
+export type PatchMode = "source" | "destination";
+export type MoveMode = "move" | "extend";
 
 export type Rgb = [number, number, number];
 
@@ -39,8 +50,22 @@ export interface ToolState {
   brushKind: BrushKind;
   fill: FillKind;
   cropKind: CropKind;
+  healKind: HealKind;
+  toneKind: ToneKind;
+  blurKind: BlurKind;
   brush: BrushSettings;
   eraser: BrushSettings;
+  /** shared by clone stamp, the healing brushes, dodge, burn, sponge, blur, sharpen and smudge */
+  retouchBrush: BrushSettings;
+  /** clone and healing keep the same offset between strokes, like photoshop's aligned */
+  aligned: boolean;
+  /** draw the source footprint and a line to it while cloning and healing */
+  cloneOverlay: boolean;
+  patchMode: PatchMode;
+  moveMode: MoveMode;
+  /** red eye: how much of the red area counts as pupil, and how dark it goes, 0 to 1 */
+  pupil: number;
+  darken: number;
   selectMode: Combine;
   feather: number;
   antiAlias: boolean;
@@ -97,6 +122,16 @@ export const defaultBrush: BrushSettings = {
   },
 };
 
+export const defaultRetouchBrush: BrushSettings = {
+  ...defaultBrush,
+  size: 40,
+  hardness: 0.5,
+  // retouching reads the pixels under the dab, so one stroke should not pile up on itself
+  spacing: 0.15,
+  smoothing: 0,
+  retouch: { ...defaultBrush.retouch },
+};
+
 export const defaultTools: ToolState = {
   tool: "brush",
   marquee: "rect",
@@ -105,8 +140,18 @@ export const defaultTools: ToolState = {
   brushKind: "brush",
   fill: "gradient",
   cropKind: "crop",
+  healKind: "heal",
+  toneKind: "dodge",
+  blurKind: "blur",
   brush: defaultBrush,
   eraser: { ...defaultBrush, tool: "eraser", hardness: 0.5, size: 40 },
+  retouchBrush: defaultRetouchBrush,
+  aligned: true,
+  cloneOverlay: true,
+  patchMode: "source",
+  moveMode: "move",
+  pupil: 0.5,
+  darken: 0.5,
   selectMode: "replace",
   feather: 0,
   antiAlias: true,
@@ -147,6 +192,11 @@ function load(): ToolState {
         ...saved,
         brush: { ...defaultTools.brush, ...saved.brush },
         eraser: { ...defaultTools.eraser, ...saved.eraser },
+        retouchBrush: {
+          ...defaultTools.retouchBrush,
+          ...saved.retouchBrush,
+          retouch: { ...defaultTools.retouchBrush.retouch, ...saved.retouchBrush?.retouch },
+        },
         bucket: { ...defaultTools.bucket, ...saved.bucket },
       };
     }
@@ -154,6 +204,15 @@ function load(): ToolState {
     // storage can be blocked or hold something old; the defaults are fine
   }
   return defaultTools;
+}
+
+/** the brush settings the size and hardness shortcuts change for this tool */
+export function brushOf(s: ToolState): BrushSettings {
+  return s.tool === "eraser"
+    ? s.eraser
+    : s.tool === "clone" || s.tool === "heal" || s.tool === "tone" || s.tool === "blur"
+      ? s.retouchBrush
+      : s.brush;
 }
 
 interface Store extends ToolState {
@@ -167,11 +226,11 @@ export const useImageTools = create<Store>()((set) => ({
     set(patch);
   },
   setBrush: (patch) => {
-    set((s) =>
-      s.tool === "eraser"
-        ? { eraser: { ...s.eraser, ...patch } }
-        : { brush: { ...s.brush, ...patch } },
-    );
+    set((s) => {
+      const key =
+        s.tool === "eraser" ? "eraser" : brushOf(s) === s.retouchBrush ? "retouchBrush" : "brush";
+      return { [key]: { ...s[key], ...patch } };
+    });
   },
 }));
 
