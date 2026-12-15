@@ -761,6 +761,35 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     return buffer;
   };
 
+  // where a shape layer draws, from its anchors and boxes; near enough for the window
+  type FakeShape = { items: { geometry: Json }[] };
+  const shapeBounds = (shape: FakeShape) => {
+    const pts: number[][] = [];
+    const walk = (v: unknown) => {
+      if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number")) {
+        pts.push(v);
+      } else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") {
+        const g = v as Json;
+        if (typeof g.x === "number" && typeof g.w === "number") {
+          pts.push([g.x, g.y as number], [g.x + g.w, (g.y as number) + (g.h as number)]);
+        }
+        if (typeof g.cx === "number" && typeof g.radius === "number") {
+          const r = g.radius;
+          pts.push([g.cx - r, (g.cy as number) - r], [g.cx + r, (g.cy as number) + r]);
+        }
+        Object.values(g).forEach(walk);
+      }
+    };
+    walk(shape.items.map((i) => i.geometry));
+    if (pts.length === 0) return { x: 0, y: 0, w: 0, h: 0 };
+    const xs = pts.map((p) => p[0] ?? 0);
+    const ys = pts.map((p) => p[1] ?? 0);
+    const x = Math.floor(Math.min(...xs));
+    const y = Math.floor(Math.min(...ys));
+    return { x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y };
+  };
+
   // a small image editor: one white layer, adjustment layers that can be added and
   // changed, and the same history steps rust would make. enough to drive the panels.
   const imageLayer = (id: number, name: string, extra: Json = {}): Json => ({
@@ -1232,6 +1261,70 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         image.layers = image.layers.filter((l) => !ids.includes(l.id as number));
         image.active = (image.layers.at(-1)?.id as number | undefined) ?? 0;
         imageStep(doc, "Delete layer", record.kind, image);
+      } else if (record.kind === "image.path.save") {
+        // the work path, saved paths and ids the window picks, like vector_ops.rs
+        const paths = (image as unknown as { paths: Json[] }).paths;
+        const work = params.work === true;
+        const asked = typeof params.id === "number" && params.id > 0 ? params.id : null;
+        const found = paths.find((p) => p.id === asked);
+        if (found) {
+          found.path = params.path;
+          if (typeof params.name === "string") found.name = params.name;
+          else if (found.work && !work) found.name = `Path ${String(found.id)}`;
+          found.work = work;
+        } else {
+          const id = asked ?? Math.max(0, ...paths.map((p) => p.id as number)) + 1;
+          const kept = work ? paths.filter((p) => !p.work) : paths;
+          kept.push({
+            id,
+            name:
+              typeof params.name === "string"
+                ? params.name
+                : work
+                  ? "Work Path"
+                  : `Path ${String(id)}`,
+            path: params.path,
+            work,
+          });
+          (image as unknown as { paths: Json[] }).paths = kept;
+        }
+        imageStep(doc, work ? "Work path" : "Save path", record.kind, image);
+      } else if (record.kind === "image.path.remove") {
+        const holder = image as unknown as { paths: Json[] };
+        holder.paths = holder.paths.filter((p) => p.id !== params.id);
+        imageStep(doc, "Delete path", record.kind, image);
+      } else if (record.kind === "image.shape.add") {
+        const shape = params.shape as FakeShape;
+        if (shape.items.length === 0) throw new Error("Draw a shape first.");
+        const above = image.layers.findIndex((l) => l.id === image.active);
+        const id = image.nextId++;
+        const name = typeof params.name === "string" ? params.name : `Shape ${String(id)}`;
+        const layer = imageLayer(id, name, { shape, bounds: shapeBounds(shape) });
+        image.layers.splice(above + 1, 0, layer);
+        image.active = id;
+        imageStep(doc, "New shape", record.kind, image);
+      } else if (record.kind === "image.shape.set") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        if (!layer?.shape) throw new Error("That is not a shape layer.");
+        layer.shape = params.shape;
+        layer.bounds = shapeBounds(params.shape as FakeShape);
+        imageStep(doc, "Edit shape", record.kind, image);
+      } else if (record.kind === "image.vector_mask.set") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        if (!layer) throw new Error("Pick a layer first.");
+        layer.vectorMask = params.mask ?? null;
+        imageStep(doc, "Vector mask", record.kind, image);
+      } else if (
+        record.kind === "image.path.select" ||
+        record.kind === "image.path.fill" ||
+        record.kind === "image.path.stroke"
+      ) {
+        const names: Record<string, string> = {
+          "image.path.select": "Make selection",
+          "image.path.fill": "Fill path",
+          "image.path.stroke": "Stroke path",
+        };
+        imageStep(doc, names[record.kind] ?? "Path", record.kind, image);
       } else if (
         record.kind === "image.retouch.patch" ||
         record.kind === "image.retouch.move" ||
