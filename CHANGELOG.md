@@ -4,6 +4,19 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6f: shapes, pen tools and paths (2026-12-15)
+
+Added
+
+- Shape tools (U, Shift U switches): rectangle with live corners (drag the knobs inside a corner to round all four, Alt for one), ellipse, polygon and star, line with arrowheads at either end, and six built in custom shapes. Shift keeps a shape square or a line at 45 degrees, Alt draws from the middle; Shift or Alt before the drag adds to or cuts from the current shape layer. Shapes draw a new layer or, in path mode, add to the current path.
+- Fill, stroke, stroke width, solid, dashed or dotted strokes, and inside, centre or outside alignment in the options bar. With a shape layer picked, they change that layer too.
+- The pen (P) and the curvature pen (Shift P): click for corners, drag for curves, Alt while dragging breaks the handles, click the first anchor to close, Enter or Esc ends. The pen adds an anchor on a segment and deletes one it is over; clicking the end of an open path carries on from there. The curvature pen runs a smooth curve through the points you click, and Alt click or double click makes a point a corner.
+- Path selection (A) and direct selection (Shift A switches): move whole subpaths, or anchors and handles. Alt on a handle breaks it, Alt click on an anchor turns it between corner and smooth, arrow keys nudge, Delete removes. Moving a shape keeps its live corners.
+- A Paths panel: the work path, saved paths and the picked layer's shape and vector mask paths, with fill, stroke, make selection (Shift adds, Alt takes away), work path from selection, make shape, add vector mask, save the work path, new, rename and delete. Combine, subtract, intersect and exclude in the path selection options set how subpaths meet.
+- Vector masks: add one from the current path (Layer menu or the paths panel), edit it with the pen and direct selection, and see it in the layers panel next to the pixel mask, with Shift click to turn it off and right click to invert or delete it.
+- Make selection, mask or shape buttons in the pen's options bar, and the type tool's text on a path now follows paths drawn with the pen, every live shape and vector masks.
+- The engine draws dashed shape strokes, keeps a work path, and fills and strokes paths in one step. Older documents open unchanged.
+
 ### Phase 6, step 6e: text tool and fonts (2026-12-15)
 
 Added

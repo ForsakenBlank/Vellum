@@ -222,6 +222,10 @@ export function MenuBar() {
         <Item kind="image.smart.update" disabled={!isImage} />
         <Item kind="image.smart.relink" disabled={!isImage} />
         <Separator />
+        <Item kind="image.layer.add_vector_mask" disabled={!isImage} />
+        <Item kind="image.path.make_selection" disabled={!isImage} />
+        <Item kind="image.paths" disabled={!isImage} />
+        <Separator />
         <Item kind="image.layer.rasterize" disabled={!isImage} />
       </Menu>
 

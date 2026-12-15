@@ -49,7 +49,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6c | Filter gallery, smart objects, smart filters | Done | Sonnet 5.5 | high | 0.6% | 36.6% |
 | 6d | Retouching tools, liquify, puppet warp | Done | Sonnet 5.5 | high | 0.6% | 37.2% |
 | 6e | Text tool and fonts | Done | Opus 5.5 | high | 0.6% | 37.8% |
-| 6f | Shapes, pen tools and paths | Not started | Opus 5.5 | high | 0.6% | 38.4% |
+| 6f | Shapes, pen tools and paths | Done | Opus 5.5 | high | 0.6% | 38.4% |
 | 6g | Layer styles, PSD saving, export dialogs | Not started | Sonnet 5.5 | high | 0.6% | 39% |
 | 7a | AI runtime and model manager | Not started | Opus 5.5 | high | 1% | 40% |
 | 7b | Background remover | Not started | Opus 5.5 | high | 1.2% | 41.2% |
@@ -838,10 +838,12 @@ vitest for caret and selection maths, and a playwright test that types, styles a
 #### 6f: Shapes, pen tools and paths
 
 **Done when:**
-- [ ] Rectangle (live corners), ellipse, polygon and star, line and custom shape tools
-- [ ] Pen and curvature pen, path selection and direct selection, anchor add and delete
-- [ ] Paths panel, path booleans, vector masks
-- [ ] Shape fill and stroke options in the options bar
+- [x] Rectangle (live corners), ellipse, polygon and star, line and custom shape tools
+- [x] Pen and curvature pen, path selection and direct selection, anchor add and delete
+- [x] Paths panel, path booleans, vector masks
+- [x] Shape fill and stroke options in the options bar
+
+Notes from the build: the engine gained four small backward compatible pieces. `ShapeStroke.dash` holds dash and gap lengths in stroke widths (missing means solid). `SavedPath.work` marks Photoshop's work path, which the pen draws into and a new work path replaces (missing means an ordinary saved path); `image.path.save` takes `work` and keeps an id the window picked, so the pen's later edits find the path before the document has shown it. `image.path.fill` and `image.path.stroke` paint a path on the current layer in one step (stroke uses the brush settings). Path booleans are Photoshop's live path operations on each subpath or shape item, not a merge that bakes the outline. Moving a path or dragging anchors shows the outline as it goes and redraws the pixels when the drag ends; dragging a live corner redraws as it goes. No dialog was needed, so nothing uses the side panel takeover. `apps/desktop` could not be compiled in the build container (no gtk libraries); it was not changed.
 
 **Model:** Opus 5.5 · **Effort:** high
 
