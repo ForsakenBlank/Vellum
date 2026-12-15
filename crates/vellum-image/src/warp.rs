@@ -532,6 +532,7 @@ mod tests {
 
     #[test]
     fn rigidity_blends_between_stiff_and_rubbery() {
+        // a bar with one end dragged up: stiff turns it, rubbery follows the pull
         let pins = [
             Pin {
                 from: [0.0, 0.0],
@@ -539,23 +540,20 @@ mod tests {
             },
             Pin {
                 from: [100.0, 0.0],
-                to: [100.0, 0.0],
-            },
-            Pin {
-                from: [50.0, 40.0],
-                to: [50.0, 80.0],
+                to: [100.0, -50.0],
             },
         ];
-        let v = [50.0, 100.0];
+        let v = [25.0, 30.0];
         let stiff = puppet_point_with(&pins, v, 1.0);
         assert_eq!(stiff, puppet_point(&pins, v));
         let loose = puppet_point_with(&pins, v, 0.0);
         let half = puppet_point_with(&pins, v, 0.5);
-        assert!(loose != stiff);
+        let apart = (loose[0] - stiff[0]).hypot(loose[1] - stiff[1]);
+        assert!(apart > 1.0, "{loose:?} {stiff:?}");
         let mid = [(loose[0] + stiff[0]) / 2.0, (loose[1] + stiff[1]) / 2.0];
         assert!((half[0] - mid[0]).abs() < 1e-3 && (half[1] - mid[1]).abs() < 1e-3);
-        // a pin is always where it was dragged to
-        assert_eq!(puppet_point_with(&pins, [50.0, 40.0], 0.0), [50.0, 80.0]);
+        // a pin is always where it was dragged to, however rubbery
+        assert_eq!(puppet_point_with(&pins, [100.0, 0.0], 0.0), [100.0, -50.0]);
     }
 
     #[test]

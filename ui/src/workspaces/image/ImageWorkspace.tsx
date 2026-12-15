@@ -8,7 +8,7 @@ import type { PreviewRequest } from "../../bindings/PreviewRequest";
 import { IconButton } from "../../components/Button";
 import { Skeleton } from "../../components/Skeleton";
 import { GpuViewport } from "../../components/viewport/GpuViewport";
-import type { ViewportApi } from "../../components/viewport/tool";
+import type { ViewportApi, ViewportTool } from "../../components/viewport/tool";
 import { ipc } from "../../lib/ipc";
 import { levelForZoom } from "../../lib/viewport/camera";
 import { registerUiHandlers, runCommand } from "../../state/commands";
@@ -19,6 +19,9 @@ import { CameraRawDialog } from "./adjust/CameraRawDialog";
 import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { FilterGallery } from "./filters/FilterGallery";
+import { LiquifyDialog } from "./liquify/LiquifyDialog";
+import { PuppetWarpDialog } from "./puppet/PuppetWarpDialog";
+import { canWarp } from "./warp/warpLayers";
 import { canFilter } from "./filters/filterList";
 import {
   FILTER_MASK_BIT,
@@ -89,6 +92,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const [view, setView] = useState<ViewportApi | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [cameraRaw, setCameraRaw] = useState(false);
+  // liquify or puppet warp, on a layer, and the brush or pins the open dialog hands over
+  const [warp, setWarp] = useState<{ kind: "liquify" | "puppet"; layer: number } | null>(null);
+  const [warpTool, setWarpTool] = useState<ViewportTool | null>(null);
   // the filter gallery, on a layer: new filter, or one smart filter being edited
   const [gallery, setGallery] = useState<{ layer: number; filter: number | null } | null>(null);
   const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
@@ -234,6 +240,23 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       t().setBrush(patch);
     };
     const current = () => brushOf(t());
+    const openWarp = (kind: "liquify" | "puppet") => {
+      const layer = active();
+      const name = kind === "liquify" ? "Liquify" : "Puppet warp";
+      if (!layer || !canWarp(layer)) {
+        info(
+          "Pick a layer with pixels",
+          `${name} bends one layer's pixels. Pick a picture layer first, or rasterize a text, shape or smart object layer.`,
+        );
+        return;
+      }
+      setGallery(null);
+      setCameraRaw(false);
+      // a free transform in progress is applied first, like any other tool change
+      void commitTransform(fail).then(() => {
+        setWarp({ kind, layer: layer.id });
+      });
+    };
     return registerUiHandlers({
       "image.tool.move": () => {
         set({ tool: "move" });
@@ -514,6 +537,12 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       "image.enhance": () => {
         run("image.adjustment.add", { derive: "enhance" });
       },
+      "image.liquify": () => {
+        openWarp("liquify");
+      },
+      "image.puppet_warp": () => {
+        openWarp("puppet");
+      },
       "image.camera_raw": () => {
         const layer = active();
         if (!layer || layer.group || layer.adjustment || layer.fillLayer) {
@@ -524,6 +553,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           return;
         }
         setGallery(null);
+        setWarp(null);
         setCameraRaw(true);
       },
       "image.filter_gallery": () => {
@@ -536,6 +566,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           return;
         }
         setCameraRaw(false);
+        setWarp(null);
         setGallery({ layer: layer.id, filter: null });
       },
       "image.smart.convert": () => {
@@ -644,6 +675,13 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     }
   }, [galleryGone, activeNow, gallery]);
 
+  // a warp belongs to one layer: its dialog goes, without applying, if that layer goes away
+  const warpGone =
+    warp !== null &&
+    state !== null &&
+    state.loading === null &&
+    findLayer(state.layers, warp.layer) === undefined;
+
   const closeDialog = useCallback(() => {
     setDialog(null);
   }, []);
@@ -667,11 +705,14 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     const moving = tools.tool === "move" && state?.active != null ? [state.active] : [];
     const snap = makeSnapper(env, moving);
     const shown = showAnts ? ants : [];
-    const base = transforming
-      ? transformTool({ ants: shown, snap, fail, drawAnts })
-      : cropping && state
-        ? cropTool({ state, snap, fail })
-        : makeTool({ doc: id, state, tools, view, fail, pickColor, snap }, shown);
+    const base =
+      warp && warpTool
+        ? warpTool
+        : transforming
+          ? transformTool({ ants: shown, snap, fail, drawAnts })
+          : cropping && state
+            ? cropTool({ state, snap, fail })
+            : makeTool({ doc: id, state, tools, view, fail, pickColor, snap }, shown);
     return withAids(base, env);
   }, [
     id,
@@ -686,6 +727,8 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     transforming,
     cropping,
     lines,
+    warp,
+    warpTool,
   ]);
 
   if (!state || state.loading !== null) {
@@ -801,6 +844,26 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
                 onPreview={setFilterPreview}
                 onClose={() => {
                   setGallery(null);
+                }}
+              />
+            );
+          })()
+        ) : warp && !warpGone ? (
+          (() => {
+            const layer = findLayer(state.layers, warp.layer);
+            if (!layer) return null;
+            const Dialog = warp.kind === "liquify" ? LiquifyDialog : PuppetWarpDialog;
+            return (
+              <Dialog
+                key={`${warp.kind}-${String(layer.id)}`}
+                doc={id}
+                layer={layer}
+                state={state}
+                view={view}
+                fail={fail}
+                onTool={setWarpTool}
+                onClose={() => {
+                  setWarp(null);
                 }}
               />
             );

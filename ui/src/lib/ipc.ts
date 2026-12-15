@@ -5,6 +5,8 @@ import type { AnimOptions } from "../bindings/AnimOptions";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AppSettings } from "../bindings/AppSettings";
 import type { BrushSettings } from "../bindings/BrushSettings";
+import type { LiquifyBrush } from "../bindings/LiquifyBrush";
+import type { Pin } from "../bindings/Pin";
 import type { AutosaveStatus } from "../bindings/AutosaveStatus";
 import type { CacheStats } from "../bindings/CacheStats";
 import type { CommandInfo } from "../bindings/CommandInfo";
@@ -188,4 +190,13 @@ export const ipc = {
   imageMissingLinks: (document: string) => invoke<number[]>("image_missing_links", { document }),
   imageOpenContents: (document: string, layer: number, window: string) =>
     invoke<DocumentInfo>("image_open_contents", { document, layer, window }),
+  // phase 6d: liquify and puppet warp share one live mesh, shown through the gpu session
+  imageWarpBegin: (document: string, layer: number | null, density: number | null) =>
+    invoke<number>("image_warp_begin", { document, layer, density }),
+  imageLiquify: (document: string, brush: LiquifyBrush, points: [number, number][]) =>
+    invoke<null>("image_liquify", { document, brush, points }),
+  imagePuppet: (document: string, pins: Pin[], rigidity: number | null) =>
+    invoke<null>("image_puppet", { document, pins, rigidity }),
+  imageWarpEnd: (document: string, keep: boolean, title: string) =>
+    invoke<null>("image_warp_end", { document, keep, title }),
 };
