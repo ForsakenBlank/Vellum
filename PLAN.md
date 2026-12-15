@@ -47,7 +47,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6a | Image tools: engine and document side | Done | Opus 5.5 | high | 2.4% | 35.4% |
 | 6b | Adjustments panel and Camera Raw | Done | Sonnet 5.5 | high | 0.6% | 36% |
 | 6c | Filter gallery, smart objects, smart filters | Done | Sonnet 5.5 | high | 0.6% | 36.6% |
-| 6d | Retouching tools, liquify, puppet warp | Not started | Sonnet 5.5 | high | 0.6% | 37.2% |
+| 6d | Retouching tools, liquify, puppet warp | Done | Sonnet 5.5 | high | 0.6% | 37.2% |
 | 6e | Text tool and fonts | Not started | Opus 5.5 | high | 0.6% | 37.8% |
 | 6f | Shapes, pen tools and paths | Not started | Opus 5.5 | high | 0.6% | 38.4% |
 | 6g | Layer styles, PSD saving, export dialogs | Not started | Sonnet 5.5 | high | 0.6% | 39% |
@@ -790,10 +790,12 @@ add vitest tests for the filter list logic and a playwright test that applies a 
 #### 6d: Retouching tools, liquify and puppet warp
 
 **Done when:**
-- [ ] Clone, healing, spot healing, patch, content-aware move, red eye, dodge, burn, sponge, blur, sharpen and smudge in the toolbox with their options
-- [ ] Clone and healing show the source point and an overlay while painting
-- [ ] Liquify dialog (forward warp, pucker, bloat, reconstruct, smooth, twirl, freeze mask)
-- [ ] Puppet warp with pins on the canvas
+- [x] Clone, healing, spot healing, patch, content-aware move, red eye, dodge, burn, sponge, blur, sharpen and smudge in the toolbox with their options
+- [x] Clone and healing show the source point and an overlay while painting
+- [x] Liquify dialog (forward warp, pucker, bloat, reconstruct, smooth, twirl, freeze mask)
+- [x] Puppet warp with pins on the canvas
+
+Notes from the build: the clone overlay outlines and tints where the brush copies from, with a line back to the brush, but does not show the copied pixels, because the window has no way to read a patch of the picture back. Showing the pixels needs a region read over ipc, which can come with a later step. Liquify's freeze mask and puppet warp's rigidity and density did not exist in the engine, so step 6d added them (`warp.rs`).
 
 **Model:** Sonnet 5.5 · **Effort:** high
 

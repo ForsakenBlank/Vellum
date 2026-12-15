@@ -212,6 +212,8 @@ export function MenuBar() {
         <Separator />
         <Item kind="image.image_size" disabled={!isImage} />
         <Item kind="image.canvas_size" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.puppet_warp" disabled={!isImage} />
       </Menu>
 
       <Menu label="Layer">
@@ -226,6 +228,7 @@ export function MenuBar() {
       <Menu label="Filter">
         <Item kind="image.filter_gallery" disabled={!isImage} />
         <Item kind="image.camera_raw" disabled={!isImage} />
+        <Item kind="image.liquify" disabled={!isImage} />
       </Menu>
 
       <Menu label="Window">

@@ -879,6 +879,49 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       return null;
     },
     image_thumbnails: () => new ArrayBuffer(0),
+    // brush strokes are recorded, not painted: tests look at what the window sent
+    image_stroke_begin: (args) => {
+      fake.strokes.push({ settings: args.settings, points: [], ended: false, cancelled: false });
+      return null;
+    },
+    image_stroke: (args) => {
+      fake.strokes.at(-1)?.points.push(...(args.points as unknown[]));
+      return null;
+    },
+    image_stroke_end: () => {
+      const last = fake.strokes.at(-1);
+      if (last) last.ended = true;
+      return null;
+    },
+    image_stroke_cancel: () => {
+      const last = fake.strokes.at(-1);
+      if (last) last.cancelled = true;
+      return null;
+    },
+    // liquify and puppet warp: what the window asked the engine for, in order
+    image_warp_begin: (args) => {
+      const doc = findDoc(args.document);
+      const image = doc.image as { active: number };
+      fake.warps.push({ call: "begin", layer: args.layer, density: args.density });
+      return args.layer ?? image.active;
+    },
+    image_liquify: (args) => {
+      fake.warps.push({ call: "liquify", brush: args.brush, points: args.points });
+      return null;
+    },
+    image_puppet: (args) => {
+      fake.warps.push({ call: "puppet", pins: args.pins, rigidity: args.rigidity });
+      return null;
+    },
+    image_warp_end: (args) => {
+      const doc = findDoc(args.document);
+      fake.warps.push({ call: "end", keep: args.keep, title: args.title });
+      if (args.keep) {
+        const image = structuredClone(doc.image ?? {});
+        imageStep(doc, String(args.title), "image.warp.mesh", image);
+      }
+      return null;
+    },
     image_filter_thumbnails: (args) => {
       // a flat 8 by 8 swatch for each filter, a different grey for each
       const filters = args.filters as { entry: string }[];
@@ -1052,6 +1095,20 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         if (!object) throw new Error("That layer is not a smart object.");
         if (typeof params.path === "string" && object.linked) object.linked = params.path;
         imageStep(doc, "Replace contents", record.kind, image);
+      } else if (
+        record.kind === "image.retouch.patch" ||
+        record.kind === "image.retouch.move" ||
+        record.kind === "image.retouch.red_eye" ||
+        record.kind === "image.select.shape"
+      ) {
+        // the pixels are not drawn here; the step is enough for the history and the tests
+        const names: Record<string, string> = {
+          "image.retouch.patch": "Patch",
+          "image.retouch.move": "Content-aware move",
+          "image.retouch.red_eye": "Red eye",
+          "image.select.shape": "Select",
+        };
+        imageStep(doc, names[record.kind] ?? "Retouch", record.kind, image);
       } else {
         throw new Error(`the e2e backend does not do ${record.kind}`);
       }
@@ -1322,6 +1379,10 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     missingFiles: [] as string[],
     /** every image command the window sent, for tests to look at */
     imageCommands: [] as { kind: string; params: unknown }[],
+    /** every brush stroke the window started, with the settings it began with */
+    strokes: [] as { settings: unknown; points: unknown[]; ended: boolean; cancelled: boolean }[],
+    /** the liquify and puppet warp calls, in order */
+    warps: [] as Record<string, unknown>[],
     /** what the last "copy as file" put on the clipboard */
     copied: [] as string[],
     emit,

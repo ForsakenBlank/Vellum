@@ -4,6 +4,16 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6d: retouching tools, liquify and puppet warp (2026-12-15)
+
+Added
+
+- Clone stamp (S), the healing group (J: spot healing, healing brush, patch, content-aware move, red eye), dodge, burn and sponge (O), and blur, sharpen and smudge in the toolbox, each with its options bar. Shift J and Shift O go through a group's tools. Clone and healing keep the alt clicked source per picture, with an Aligned option, and a sample all layers option.
+- A source crosshair, a footprint the size of the brush and a line back to the brush, drawn while hovering and painting with clone stamp and the healing brush. Patch and content-aware move work on a selection you draw and then drag; red eye works on a box you drag or a click.
+- A Liquify dialog (Filter menu, Ctrl+Shift+X) in place of the side panels: forward warp, twirl, pucker, bloat, smooth, reconstruct, a freeze mask brush and a thaw brush, with size, density, pressure and rate, pen pressure, restore all and thaw all. The picture previews through the gpu session while you paint, and OK commits one step.
+- A Puppet warp dialog (Image menu): click to add pins, drag to bend, alt click or Delete to remove, a mesh drawn over the layer, rigidity and mesh density options, and remove all pins.
+- The engine's liquify has a freeze mask (the freeze and thaw brushes), and puppet warp has a rigidity option (rubbery to stiff) and a mesh density option. Both are optional extras on the existing ipc calls.
+
 ### Phase 6, step 6c: filter gallery, smart objects and smart filters (2026-12-14)
 
 Added
