@@ -136,6 +136,9 @@ pub struct SavedPath {
     pub id: u32,
     pub name: String,
     pub path: crate::vector::VectorPath,
+    /// photoshop's work path: what the pen draws before it is saved. there is at most one.
+    #[serde(default)]
+    pub work: bool,
 }
 
 #[derive(Clone, Debug)]

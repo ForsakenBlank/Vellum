@@ -5,4 +5,8 @@ export type ShapeStroke = {
 /**
  * straight srgb
  */
-color: [number, number, number, number], width: number, align: StrokeAlign, };
+color: [number, number, number, number], width: number, align: StrokeAlign, 
+/**
+ * dash and gap lengths in stroke widths, repeating; empty for a solid line
+ */
+dash: Array<number>, };

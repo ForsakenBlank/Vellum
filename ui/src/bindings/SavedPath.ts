@@ -4,4 +4,8 @@ import type { VectorPath } from "./VectorPath";
 /**
  * a path kept in the paths panel
  */
-export type SavedPath = { id: number, name: string, path: VectorPath, };
+export type SavedPath = { id: number, name: string, path: VectorPath, 
+/**
+ * photoshop's work path: what the pen draws before it is saved. there is at most one.
+ */
+work: boolean, };

@@ -305,6 +305,7 @@ const VELLUM: Table = &[
     ("image.tool.pen", &["P"]),
     ("image.tool.pen_cycle", &["Shift+P"]),
     ("image.tool.path_select", &["A"]),
+    ("image.tool.path_select_cycle", &["Shift+A"]),
     ("image.tool.clone", &["S"]),
     ("image.tool.heal", &["J"]),
     ("image.tool.heal_cycle", &["Shift+J"]),

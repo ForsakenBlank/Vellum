@@ -322,6 +322,56 @@ pub fn stroke_lines(lines: &[(Vec<[f64; 2]>, bool)], width: f32, clip: IRect) ->
     out
 }
 
+/// cuts polylines into dashes: `pattern` holds dash and gap lengths in pixels, repeating,
+/// and each subpath starts with a dash. every dash comes back as an open polyline.
+pub fn dash_lines(lines: &[(Vec<[f64; 2]>, bool)], pattern: &[f64]) -> Vec<(Vec<[f64; 2]>, bool)> {
+    let total: f64 = pattern.iter().map(|v| v.max(0.0)).sum();
+    if pattern.is_empty() || total <= 1e-6 {
+        return lines.to_vec();
+    }
+    let mut out = Vec::new();
+    for (pts, closed) in lines {
+        let n = pts.len();
+        if n < 2 {
+            continue;
+        }
+        let segs = if *closed { n } else { n - 1 };
+        let (mut index, mut left) = (0usize, pattern[0].max(0.0));
+        let mut current: Vec<[f64; 2]> = vec![pts[0]];
+        for i in 0..segs {
+            let (mut a, b) = (pts[i], pts[(i + 1) % n]);
+            let mut len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            while len > 0.0 {
+                let step = left.min(len);
+                let t = step / len;
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                let drawing = index % 2 == 0;
+                if drawing {
+                    current.push(p);
+                }
+                a = p;
+                len -= step;
+                left -= step;
+                if left <= 1e-9 {
+                    if drawing && current.len() > 1 {
+                        out.push((std::mem::take(&mut current), false));
+                    }
+                    current.clear();
+                    index = (index + 1) % pattern.len();
+                    left = pattern[index].max(0.0);
+                    if index % 2 == 0 {
+                        current.push(a);
+                    }
+                }
+            }
+        }
+        if index % 2 == 0 && current.len() > 1 {
+            out.push((current, false));
+        }
+    }
+    out
+}
+
 // ---- shapes ----
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -670,6 +720,9 @@ pub struct ShapeStroke {
     pub width: f32,
     #[serde(default)]
     pub align: StrokeAlign,
+    /// dash and gap lengths in stroke widths, repeating; empty for a solid line
+    #[serde(default)]
+    pub dash: Vec<f32>,
 }
 
 /// one part of a shape layer and how it meets the parts before it
@@ -731,6 +784,12 @@ impl ShapeLayer {
                 StrokeAlign::Center => s.width,
                 _ => s.width * 2.0,
             };
+            let pattern: Vec<f64> = s
+                .dash
+                .iter()
+                .map(|v| f64::from(v * s.width.max(0.1)))
+                .collect();
+            let lines = dash_lines(&lines, &pattern);
             let line = stroke_lines(&lines, width, clip);
             let mut out = Raster::gray(Depth::U8, 0.0);
             out.update(clip, |x, y, v| {
@@ -884,6 +943,7 @@ mod tests {
                 color: [1.0, 0.0, 0.0, 1.0],
                 width: 4.0,
                 align: StrokeAlign::Center,
+                dash: Vec::new(),
             }),
         };
         let r = layer.render(Depth::U8, &|c| c);
@@ -897,6 +957,47 @@ mod tests {
             arrow_end: true,
         };
         assert!(line.to_path().subpaths.len() == 2);
+    }
+
+    #[test]
+    fn dashes_leave_gaps() {
+        let line = vec![(vec![[0.0, 0.0], [100.0, 0.0]], false)];
+        let dashes = dash_lines(&line, &[10.0, 5.0]);
+        // 0..10, 15..25, ... 90..100 is seven dashes
+        assert_eq!(dashes.len(), 7);
+        assert!((dashes[1].0[0][0] - 15.0).abs() < 1e-6);
+        assert!(dash_lines(&line, &[]).len() == 1);
+        // a closed square keeps going round its corners
+        let square = vec![(
+            vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            true,
+        )];
+        let d = dash_lines(&square, &[15.0, 5.0]);
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0].0.len(), 3, "the first dash turns the corner");
+        let layer = ShapeLayer {
+            items: vec![ShapeItem {
+                geometry: Geometry::Rect {
+                    x: 10.0,
+                    y: 10.0,
+                    w: 80.0,
+                    h: 80.0,
+                    radii: [0.0; 4],
+                },
+                op: PathOp::Combine,
+            }],
+            fill: None,
+            stroke: Some(ShapeStroke {
+                color: [0.0, 0.0, 0.0, 1.0],
+                width: 2.0,
+                align: StrokeAlign::Center,
+                dash: vec![4.0, 4.0],
+            }),
+        };
+        let r = layer.render(Depth::U8, &|c| c);
+        // dashes of 8 pixels and gaps of 8 along the top edge from x = 10
+        assert!(r.get(13, 10, 3) > 0.9);
+        assert!(r.get(22, 10, 3) < 0.1);
     }
 
     #[test]

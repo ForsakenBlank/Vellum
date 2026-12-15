@@ -254,6 +254,12 @@
     },
     {
       "category": "Layers",
+      "description": "Hide the current layer outside the current path. Edit it later with the pen tools.",
+      "kind": "image.layer.add_vector_mask",
+      "title": "Add vector mask"
+    },
+    {
+      "category": "Layers",
       "description": "Show the layer only where the layer below has pixels.",
       "kind": "image.layer.clip",
       "title": "Clipping mask"
@@ -335,6 +341,18 @@
       "description": "Push, pull, pucker and bloat pixels with a brush.",
       "kind": "image.liquify",
       "title": "Liquify"
+    },
+    {
+      "category": "Paths",
+      "description": "Select what the current path encloses.",
+      "kind": "image.path.make_selection",
+      "title": "Make selection from path"
+    },
+    {
+      "category": "Paths",
+      "description": "Show the work path and saved paths: select, fill, stroke and combine them.",
+      "kind": "image.paths",
+      "title": "Paths"
     },
     {
       "category": "File",
@@ -656,9 +674,15 @@
     },
     {
       "category": "Image tools",
-      "description": "Move a shape or path layer.",
+      "description": "Move whole paths and shapes.",
       "kind": "image.tool.path_select",
       "title": "Path selection tool"
+    },
+    {
+      "category": "Image tools",
+      "description": "Switch between path selection and direct selection, which moves points and handles.",
+      "kind": "image.tool.path_select_cycle",
+      "title": "Next path selection tool"
     },
     {
       "category": "Image tools",
@@ -1196,6 +1220,9 @@
         "image.tool.path_select": [
           "A"
         ],
+        "image.tool.path_select_cycle": [
+          "Shift+A"
+        ],
         "image.tool.pen": [
           "P"
         ],
@@ -1496,6 +1523,9 @@
         ],
         "image.tool.path_select": [
           "A"
+        ],
+        "image.tool.path_select_cycle": [
+          "Shift+A"
         ],
         "image.tool.pen": [
           "P"
@@ -1798,6 +1828,9 @@
         "image.tool.path_select": [
           "A"
         ],
+        "image.tool.path_select_cycle": [
+          "Shift+A"
+        ],
         "image.tool.pen": [
           "P"
         ],
@@ -2098,6 +2131,9 @@
         ],
         "image.tool.path_select": [
           "A"
+        ],
+        "image.tool.path_select_cycle": [
+          "Shift+A"
         ],
         "image.tool.pen": [
           "P"
@@ -2400,6 +2436,9 @@
         ],
         "image.tool.path_select": [
           "A"
+        ],
+        "image.tool.path_select_cycle": [
+          "Shift+A"
         ],
         "image.tool.pen": [
           "P"

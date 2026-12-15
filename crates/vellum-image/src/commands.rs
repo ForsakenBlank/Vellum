@@ -1609,6 +1609,8 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<crate::vector_ops::SavePath>(&mut r, "Paths");
     add::<crate::vector_ops::RemovePath>(&mut r, "Paths");
     add::<crate::vector_ops::PathToSelection>(&mut r, "Paths");
+    add::<crate::vector_ops::FillPath>(&mut r, "Paths");
+    add::<crate::vector_ops::StrokePath>(&mut r, "Paths");
     if let Err(err) = r.register::<RenameDocument>(CommandInfo {
         kind: RenameDocument::KIND,
         title: "Rename document",

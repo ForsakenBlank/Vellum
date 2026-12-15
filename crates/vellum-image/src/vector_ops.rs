@@ -404,12 +404,23 @@ pub struct SavePath {
     pub id: Option<u32>,
     pub name: Option<String>,
     pub path: VectorPath,
+    /// keep it as the work path, which a new work path replaces. saving a work path under
+    /// its id with this off turns it into an ordinary saved path, like photoshop's save path.
+    #[serde(default)]
+    pub work: bool,
 }
 
 impl Edit for SavePath {
     const KIND: &'static str = "image.path.save";
     const TITLE: &'static str = "Save path";
     const DESCRIPTION: &'static str = "Keep a path in the paths panel.";
+    fn name(&self) -> String {
+        if self.work {
+            "Work path".into()
+        } else {
+            Self::TITLE.into()
+        }
+    }
     fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
         if let Some(p) = self
             .id
@@ -418,20 +429,36 @@ impl Edit for SavePath {
             p.path = self.path.clone();
             if let Some(n) = &self.name {
                 p.name = n.clone();
+            } else if p.work && !self.work {
+                p.name = format!("Path {}", p.id);
             }
+            p.work = self.work;
             return Ok(());
         }
-        let id = doc.paths.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        if self.work {
+            doc.paths.retain(|p| !p.work);
+        }
+        // an id the window picked for a new path is kept, so its next edits find it
+        let id = self
+            .id
+            .filter(|id| *id > 0)
+            .unwrap_or_else(|| doc.paths.iter().map(|p| p.id).max().unwrap_or(0) + 1);
         self.id = Some(id);
+        let fallback = if self.work {
+            "Work Path".to_owned()
+        } else {
+            format!("Path {id}")
+        };
         doc.paths.push(SavedPath {
             id,
-            name: self.name.clone().unwrap_or_else(|| format!("Path {id}")),
+            name: self.name.clone().unwrap_or(fallback),
             path: self.path.clone(),
+            work: self.work,
         });
         Ok(())
     }
     fn continues(&self, next: &Self) -> bool {
-        self.id.is_some() && self.id == next.id
+        self.id.is_some() && self.id == next.id && self.work == next.work
     }
 }
 
@@ -485,6 +512,88 @@ impl Edit for PathToSelection {
             doc.last_selection = Some(old);
         }
         doc.selection = combined;
+        Ok(())
+    }
+}
+
+/// paints what a path encloses on the current layer, like photoshop's fill path
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FillPath {
+    pub path: VectorPath,
+    /// straight srgb
+    pub color: [f32; 3],
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub mode: vellum_gpu::BlendMode,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Edit for FillPath {
+    const KIND: &'static str = "image.path.fill";
+    const TITLE: &'static str = "Fill path";
+    const DESCRIPTION: &'static str = "Paint the inside of a path on the current layer.";
+    fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
+        let part = crate::paint::active_part(doc)?;
+        let area = self.path.bounds().intersect(&doc.canvas());
+        if area.is_empty() {
+            return Err("The path is outside the picture.".into());
+        }
+        let cover = self.path.coverage(area);
+        let opacity = self.opacity.clamp(0.0, 1.0);
+        crate::paint::paint_area(doc, &part, area, self.color, self.mode, &|x, y| {
+            cover.get(x, y, 0) * opacity
+        })
+    }
+}
+
+/// paints along a path with the brush, every subpath in one step, like photoshop's stroke path
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrokePath {
+    pub path: VectorPath,
+    pub settings: crate::paint::BrushSettings,
+}
+
+impl Edit for StrokePath {
+    const KIND: &'static str = "image.path.stroke";
+    const TITLE: &'static str = "Stroke path";
+    const DESCRIPTION: &'static str = "Paint along a path with the brush on the current layer.";
+    fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
+        let mut any = false;
+        for sub in &self.path.subpaths {
+            let mut pts = sub.flatten();
+            if pts.len() < 2 {
+                continue;
+            }
+            if sub.closed {
+                pts.push(pts[0]);
+            }
+            let points = pts
+                .iter()
+                .map(|p| crate::paint::StrokePoint {
+                    x: p[0] as f32,
+                    y: p[1] as f32,
+                    pressure: 1.0,
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                })
+                .collect();
+            let mut stroke = crate::commands::PaintStroke {
+                settings: self.settings.clone(),
+                points,
+                painted: None,
+            };
+            stroke.run(doc)?;
+            any = true;
+        }
+        if !any {
+            return Err("Draw a path with at least two points first.".into());
+        }
         Ok(())
     }
 }
@@ -621,6 +730,100 @@ mod tests {
                 .as_ref()
                 .is_some_and(|s| s.get(16, 16, 0) > 0.99)
         );
+    }
+
+    #[test]
+    fn work_paths_replace_each_other_and_save_and_fill() {
+        let mut d = ImageDocument::new("t", 64, 64, Depth::U8, Some([1.0; 4]));
+        let mut h = History::new(HistoryLimits::default());
+        let path = |x: f32| {
+            Geometry::Rect {
+                x,
+                y: 8.0,
+                w: 16.0,
+                h: 16.0,
+                radii: [0.0; 4],
+            }
+            .to_path()
+        };
+        run(
+            &mut h,
+            &mut d,
+            "image.path.save",
+            serde_json::json!({ "path": path(8.0), "work": true }),
+        );
+        assert_eq!(d.paths.len(), 1);
+        assert!(d.paths[0].work && d.paths[0].name == "Work Path");
+        // a second work path takes the first one's place
+        run(
+            &mut h,
+            &mut d,
+            "image.path.save",
+            serde_json::json!({ "path": path(30.0), "work": true }),
+        );
+        assert_eq!(d.paths.len(), 1);
+        let id = d.paths[0].id;
+        // a new path under an id the window picked keeps that id
+        run(
+            &mut h,
+            &mut d,
+            "image.path.save",
+            serde_json::json!({ "id": 9, "path": path(0.0) }),
+        );
+        assert!(d.paths.iter().any(|p| p.id == 9 && !p.work));
+        // saving it under its id makes it an ordinary path with a name
+        run(
+            &mut h,
+            &mut d,
+            "image.path.save",
+            serde_json::json!({ "id": id, "path": path(30.0), "work": false }),
+        );
+        assert!(!d.paths[0].work && d.paths[0].name.starts_with("Path"));
+        // an older document's paths have no work flag
+        let old: SavedPath = serde_json::from_value(
+            serde_json::json!({ "id": 3, "name": "Old", "path": path(0.0) }),
+        )
+        .expect("old path");
+        assert!(!old.work);
+
+        run(&mut h, &mut d, "image.layer.add", serde_json::json!({}));
+        run(
+            &mut h,
+            &mut d,
+            "image.path.fill",
+            serde_json::json!({ "path": path(30.0), "color": [1.0, 0.0, 0.0] }),
+        );
+        let px = |d: &ImageDocument, x, y| {
+            crate::flatten::colors(d, IRect::new(x, y, 1, 1))
+                .expect("c")
+                .get(x, y)
+        };
+        assert!(
+            px(&d, 36, 14)[0] > 0.99 && px(&d, 36, 14)[1] < 0.01,
+            "filled red"
+        );
+        assert!(px(&d, 4, 4)[1] > 0.99, "outside stays white");
+        h.undo(&mut d).expect("undo");
+        assert!(px(&d, 36, 14)[1] > 0.99, "undone");
+
+        // stroking paints along the outline only, in one step
+        let settings = crate::paint::BrushSettings {
+            size: 3.0,
+            hardness: 1.0,
+            color: [0.0, 0.0, 1.0],
+            ..Default::default()
+        };
+        run(
+            &mut h,
+            &mut d,
+            "image.path.stroke",
+            serde_json::json!({ "path": path(30.0), "settings": settings }),
+        );
+        assert!(
+            px(&d, 30, 16)[2] > 0.9 && px(&d, 30, 16)[0] < 0.1,
+            "the edge is blue"
+        );
+        assert!(px(&d, 38, 16)[0] > 0.99, "the inside is untouched");
     }
 
     #[test]

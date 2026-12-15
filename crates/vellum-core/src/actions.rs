@@ -552,8 +552,20 @@ app_commands! {
         "Switch between the pen and the curvature pen.",
         |ctx| { ui(ctx, "image.tool.pen_cycle") }
     ToolPathSelect = "image.tool.path_select", "Image tools", "Path selection tool",
-        "Move a shape or path layer.",
+        "Move whole paths and shapes.",
         |ctx| { ui(ctx, "image.tool.path_select") }
+    ToolPathSelectCycle = "image.tool.path_select_cycle", "Image tools", "Next path selection tool",
+        "Switch between path selection and direct selection, which moves points and handles.",
+        |ctx| { ui(ctx, "image.tool.path_select_cycle") }
+    PathsPanel = "image.paths", "Paths", "Paths",
+        "Show the work path and saved paths: select, fill, stroke and combine them.",
+        |ctx| { ui(ctx, "image.paths") }
+    PathToSelection = "image.path.make_selection", "Paths", "Make selection from path",
+        "Select what the current path encloses.",
+        |ctx| { ui(ctx, "image.path.make_selection") }
+    AddVectorMask = "image.layer.add_vector_mask", "Layers", "Add vector mask",
+        "Hide the current layer outside the current path. Edit it later with the pen tools.",
+        |ctx| { ui(ctx, "image.layer.add_vector_mask") }
     ToolClone = "image.tool.clone", "Image tools", "Clone stamp tool",
         "Paint with pixels copied from elsewhere. Alt click sets where they come from.",
         |ctx| { ui(ctx, "image.tool.clone") }
