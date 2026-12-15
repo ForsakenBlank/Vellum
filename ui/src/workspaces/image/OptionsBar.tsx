@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Combine } from "../../bindings/Combine";
 import type { ImageState } from "../../bindings/ImageState";
 import type { GradientKind } from "../../bindings/GradientKind";
+import { ArtboardOptions } from "./artboard/ArtboardOptions";
 import { Check, Num, Pick } from "./optionControls";
 import { RetouchOptions } from "./retouch/RetouchOptions";
 import { useSessions } from "./session";
@@ -522,6 +523,9 @@ export function OptionsBar({
       break;
     case "pathSelect":
       body = <SelectOptionsBar doc={doc} state={state} fail={fail} />;
+      break;
+    case "artboard":
+      body = <ArtboardOptions doc={doc} state={state} fail={fail} />;
       break;
     case "move":
       body = (

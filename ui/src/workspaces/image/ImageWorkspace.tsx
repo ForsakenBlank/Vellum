@@ -5,6 +5,7 @@ import type { DocumentInfo } from "../../bindings/DocumentInfo";
 import type { FilterPreview } from "../../bindings/FilterPreview";
 import type { ImageState } from "../../bindings/ImageState";
 import type { PreviewRequest } from "../../bindings/PreviewRequest";
+import type { StylePreview } from "../../bindings/StylePreview";
 import { IconButton } from "../../components/Button";
 import { Skeleton } from "../../components/Skeleton";
 import { GpuViewport } from "../../components/viewport/GpuViewport";
@@ -20,6 +21,10 @@ import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { FilterGallery } from "./filters/FilterGallery";
 import { LiquifyDialog } from "./liquify/LiquifyDialog";
+import { LayerStyleDialog } from "./style/LayerStyleDialog";
+import { StylesPanel } from "./style/StylesPanel";
+import { canStyle, isEmpty, normalizeStyle } from "./style/styleModel";
+import { useStyleClipboard } from "./style/styleStore";
 import { PuppetWarpDialog } from "./puppet/PuppetWarpDialog";
 import { canWarp } from "./warp/warpLayers";
 import { canFilter } from "./filters/filterList";
@@ -34,7 +39,7 @@ import {
 import { makeSnapper, withAids } from "./aids";
 import { ColorRangeDialog, ModifyDialog, type ModifyOp } from "./dialogs";
 import { type Thumb, cycle, findLayer, parseThumbnails, stepHardness, stepSize } from "./geometry";
-import { LayersPanel, type SmartActions } from "./LayersPanel";
+import { LayersPanel, type SmartActions, type StyleActions } from "./LayersPanel";
 import { Navigator } from "./Navigator";
 import { OptionsBar } from "./OptionsBar";
 import { HEAL_KINDS, TONE_KINDS } from "./retouch/retouchModel";
@@ -112,6 +117,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   // the filter gallery, on a layer: new filter, or one smart filter being edited
   const [gallery, setGallery] = useState<{ layer: number; filter: number | null } | null>(null);
   const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
+  // the layer style dialog, on a layer, and what it shows on the canvas while it is open
+  const [styleLayer, setStyleLayer] = useState<number | null>(null);
+  const [stylePreview, setStylePreview] = useState<StylePreview | null>(null);
   // the type tool's side panels: the font browser, warp text, and missing fonts
   const [fontBrowser, setFontBrowser] = useState(false);
   const [warpText, setWarpText] = useState<{ opened: boolean } | null>(null);
@@ -208,9 +216,10 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           : null,
       filter: filterPreview,
       text: typePreview,
+      style: stylePreview,
     });
     view?.redraw();
-  }, [sendPreview, maskView, transform, view, filterPreview, typePreview]);
+  }, [sendPreview, maskView, transform, view, filterPreview, typePreview, stylePreview]);
 
   // the crop box follows the canvas, and leaves with the crop tool
   const cropKind = tools.cropKind;
@@ -269,6 +278,21 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       ipc.imageCommand(id, kind, params).catch(fail);
     },
     [id, fail],
+  );
+
+  const openStyle = useCallback(
+    (layer: number) => {
+      setGallery(null);
+      setCameraRaw(false);
+      setWarp(null);
+      setWarpText(null);
+      setFontBrowser(false);
+      // a free transform in progress is applied first, like any other tool change
+      void commitTransform(fail).then(() => {
+        setStyleLayer(layer);
+      });
+    },
+    [fail],
   );
 
   // the image editor's commands, for shortcuts, menus and the palette
@@ -389,6 +413,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         const shape = t().shape;
         const kind = cycle(["rect", "ellipse", "polygon", "line", "custom"] as const, shape.kind);
         set({ tool: "shape", shape: { ...shape, kind } });
+      },
+      "image.tool.artboard": () => {
+        set({ tool: "artboard" });
       },
       "image.tool.pen": () => {
         set({ tool: "pen" });
@@ -707,6 +734,54 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         setWarp(null);
         setGallery({ layer: layer.id, filter: null });
       },
+      "image.layer_style": () => {
+        const layer = active();
+        if (!layer || !canStyle(layer)) {
+          info(
+            "Pick a layer with pixels",
+            "Layer styles go on one layer. Pick a picture, text, shape or smart object layer first.",
+          );
+          return;
+        }
+        openStyle(layer.id);
+      },
+      "image.styles": () => {
+        const panel = document.getElementById("styles-panel");
+        panel?.scrollIntoView({ block: "nearest" });
+        panel?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+      },
+      "image.style.copy": () => {
+        const layer = active();
+        if (!layer?.style || isEmpty(normalizeStyle(layer.style))) {
+          info("No style to copy", "Pick a layer that has a style, then copy it.");
+          return;
+        }
+        useStyleClipboard.getState().copy(layer.style);
+      },
+      "image.style.paste": () => {
+        const layer = active();
+        const copied = useStyleClipboard.getState().copied;
+        if (!copied) {
+          info("No style copied", "Copy a layer's style first, then paste it onto another layer.");
+          return;
+        }
+        if (!layer || !canStyle(layer)) {
+          info(
+            "Pick a layer with pixels",
+            "Layer styles go on picture, text, shape and smart object layers.",
+          );
+          return;
+        }
+        run("image.style.set", { ids: [layer.id], style: copied, paste: true });
+      },
+      "image.style.clear": () => {
+        const layer = active();
+        if (!layer?.style) {
+          info("No style to clear", "The picked layer has no layer style.");
+          return;
+        }
+        run("image.style.set", { ids: [layer.id], style: null });
+      },
       "image.smart.convert": () => {
         run("image.smart.convert");
       },
@@ -750,7 +825,42 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         relink(id, layer.id).catch(fail);
       },
     });
-  }, [run, view, id, fail]);
+  }, [run, view, id, fail, openStyle]);
+
+  // the layers panel's style actions, on whichever layer was asked about
+  const styleActions = useMemo<StyleActions>(
+    () => ({
+      open: openStyle,
+      copy: (layer) => {
+        useStyleClipboard.getState().copy(layer.style ?? normalizeStyle(null));
+      },
+      paste: (layer) => {
+        const copied = useStyleClipboard.getState().copied;
+        if (copied) run("image.style.set", { ids: [layer.id], style: copied, paste: true });
+      },
+      clear: (layer) => {
+        run("image.style.set", { ids: [layer.id], style: null });
+      },
+      toggleHidden: (layer) => {
+        if (layer.style) {
+          run("image.style.set", {
+            ids: [layer.id],
+            style: { ...layer.style, hidden: !layer.style.hidden },
+          });
+        }
+      },
+    }),
+    [openStyle, run],
+  );
+
+  // the style dialog belongs to one layer and gives way to the other side panel takeovers
+  const styleGone =
+    styleLayer !== null &&
+    state !== null &&
+    state.loading === null &&
+    findLayer(state.layers, styleLayer) === undefined;
+  const otherTakeover = gallery !== null || cameraRaw || warp !== null || fontBrowser || !!warpText;
+  if (styleLayer !== null && (styleGone || otherTakeover)) setStyleLayer(null);
 
   // what the layers panel asks for on a particular layer, whichever one is active
   const smartActions = useMemo<SmartActions>(
@@ -968,7 +1078,26 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
             </p>
           </div>
         </div>
-        {warpText ? (
+        {styleLayer !== null && !styleGone && catalogue ? (
+          (() => {
+            const layer = findLayer(state.layers, styleLayer);
+            if (!layer) return null;
+            return (
+              <LayerStyleDialog
+                key={layer.id}
+                doc={id}
+                layer={layer}
+                state={state}
+                catalogue={catalogue}
+                fail={fail}
+                onPreview={setStylePreview}
+                onClose={() => {
+                  setStyleLayer(null);
+                }}
+              />
+            );
+          })()
+        ) : warpText ? (
           <WarpTextPanel
             doc={id}
             openedSession={warpText.opened}
@@ -1072,6 +1201,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
                 fail={fail}
               />
             )}
+            <StylesPanel doc={id} layer={active} catalogue={catalogue} fail={fail} />
             <LayersPanel
               doc={id}
               state={state}
@@ -1082,6 +1212,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
               catalogue={catalogue}
               missing={missing}
               smart={smartActions}
+              styles={styleActions}
             />
             <PathsPanel doc={id} state={state} fail={fail} />
             <ChannelsPanel doc={id} state={state} fail={fail} />

@@ -20,6 +20,8 @@ export function WarpPanel({
   onOk,
   onCancel,
   onKeyDown,
+  width = "w-80",
+  okTooltip = "Apply the warp as one step you can undo",
 }: {
   title: string;
   label: string;
@@ -31,6 +33,9 @@ export function WarpPanel({
   onOk: () => void;
   onCancel: () => void;
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  /** a tailwind width, for panels with more to show */
+  width?: string;
+  okTooltip?: string;
 }) {
   return (
     <div
@@ -38,7 +43,7 @@ export function WarpPanel({
       aria-label={label}
       aria-modal="false"
       data-testid={testId}
-      className="flex h-full min-h-0 w-80 shrink-0 flex-col border-l border-line bg-panel"
+      className={`flex h-full min-h-0 ${width} shrink-0 flex-col border-l border-line bg-panel`}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           onCancel();
@@ -72,7 +77,7 @@ export function WarpPanel({
         </Button>
         <Button
           variant="primary"
-          tooltip="Apply the warp as one step you can undo"
+          tooltip={okTooltip}
           className="flex-1"
           disabled={busy}
           onClick={onOk}

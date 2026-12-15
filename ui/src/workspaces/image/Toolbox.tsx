@@ -20,6 +20,7 @@ import {
   Droplets,
   Fingerprint,
   Flame,
+  Frame,
   Grid2x2,
   Scan,
   ScanEye,
@@ -177,6 +178,12 @@ const entries: Entry[] = [
     command: "image.tool.shape",
     label: "Shapes: rectangle, ellipse, polygon and star, line and custom shapes. Shift U switches",
     icon: (t) => (t.shape.kind === "polygon" && t.shape.star ? Star : SHAPE_ICONS[t.shape.kind]),
+  },
+  {
+    tool: "artboard",
+    command: "image.tool.artboard",
+    label: "Artboard: drag to make a box that clips its layers and exports on its own",
+    icon: () => Frame,
   },
   {
     tool: "hand",

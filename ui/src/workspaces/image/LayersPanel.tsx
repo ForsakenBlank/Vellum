@@ -36,6 +36,8 @@ import { BLEND_MODES, LABELS } from "./labels";
 import { SmartFilterRows } from "./smart/SmartFilterRows";
 import { filterMaskKey, smartKind } from "./smart/smartObjects";
 import { useImageTools } from "./store";
+import { activeEffects, badgeText, canStyle, isEmpty, normalizeStyle } from "./style/styleModel";
+import { useStyleClipboard } from "./style/styleStore";
 import { useVector } from "./vector/pathTarget";
 import { PathThumb } from "./vector/PathsPanel";
 
@@ -51,6 +53,17 @@ interface Props {
   /** linked smart objects whose file is gone */
   missing: ReadonlySet<number>;
   smart: SmartActions;
+  styles: StyleActions;
+}
+
+/** what the layers panel can ask for on a layer's style */
+export interface StyleActions {
+  open: (layer: number) => void;
+  copy: (layer: LayerState) => void;
+  paste: (layer: LayerState) => void;
+  clear: (layer: LayerState) => void;
+  /** hides or shows every effect of the style without losing its settings */
+  toggleHidden: (layer: LayerState) => void;
 }
 
 /** what the layers panel can ask for on a smart object or the layer it could become */
@@ -100,6 +113,7 @@ export function LayersPanel({
   catalogue,
   missing,
   smart,
+  styles,
 }: Props) {
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
@@ -477,6 +491,21 @@ export function LayersPanel({
                         {l.name}
                       </span>
                     )}
+                    {l.style && !isEmpty(normalizeStyle(l.style)) && (
+                      <Tooltip text={`${badgeText(l.style)}. Click to edit the layer style.`}>
+                        <button
+                          type="button"
+                          data-testid="fx-badge"
+                          aria-label={`Layer style on ${l.name}: ${activeEffects(l.style).join(", ") || "no effects on"}`}
+                          onClick={() => {
+                            styles.open(l.id);
+                          }}
+                          className={`shrink-0 rounded-sm border border-line px-1 text-2xs font-semibold italic ${l.style.hidden || activeEffects(l.style).length === 0 ? "text-fg-subtle line-through" : "text-accent-text"}`}
+                        >
+                          fx
+                        </button>
+                      </Tooltip>
+                    )}
                     {l.smart && missing.has(l.id) && (
                       <Tooltip text={smartKind(l, missing)}>
                         <span className="shrink-0 text-2xs text-danger">Missing</span>
@@ -503,7 +532,13 @@ export function LayersPanel({
                     )}
                   </div>
                 </ContextMenu.Trigger>
-                <LayerMenu layer={l} missing={missing} smart={smart} command={command} />
+                <LayerMenu
+                  layer={l}
+                  missing={missing}
+                  smart={smart}
+                  styles={styles}
+                  command={command}
+                />
               </ContextMenu.Root>
               {l.smart && (
                 <SmartFilterRows
@@ -650,13 +685,18 @@ function LayerMenu({
   layer,
   missing,
   smart,
+  styles,
   command,
 }: {
   layer: LayerState;
   missing: ReadonlySet<number>;
   smart: SmartActions;
+  styles: StyleActions;
   command: (kind: string, params?: unknown) => void;
 }) {
+  const copied = useStyleClipboard((c) => c.copied);
+  const styleable = canStyle(layer);
+  const hasStyle = layer.style !== null && !isEmpty(normalizeStyle(layer.style));
   const vector = layer.vectorMask;
   const object = layer.smart;
   const plain = !layer.group && !layer.adjustment && !layer.fillLayer;
@@ -715,6 +755,42 @@ function LayerMenu({
                 smart.rasterize(layer.id);
               })}
           </>
+        )}
+        <ContextMenu.Separator className={menuSeparator} />
+        {item(
+          "Layer style…",
+          () => {
+            styles.open(layer.id);
+          },
+          !styleable,
+        )}
+        {item(
+          "Copy layer style",
+          () => {
+            styles.copy(layer);
+          },
+          !hasStyle,
+        )}
+        {item(
+          "Paste layer style",
+          () => {
+            styles.paste(layer);
+          },
+          !styleable || copied === null,
+        )}
+        {item(
+          layer.style?.hidden ? "Show layer style" : "Hide layer style",
+          () => {
+            styles.toggleHidden(layer);
+          },
+          !hasStyle,
+        )}
+        {item(
+          "Clear layer style",
+          () => {
+            styles.clear(layer);
+          },
+          !hasStyle,
         )}
         {vector && (
           <>

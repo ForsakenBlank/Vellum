@@ -3,6 +3,7 @@ import type { ColorStop } from "../../bindings/ColorStop";
 import type { Shape } from "../../bindings/Shape";
 import type { ViewportContext, ViewportTool } from "../../components/viewport/tool";
 import { ipc } from "../../lib/ipc";
+import { artboardTool } from "./artboard/artboardTool";
 import { retouchTool } from "./retouch/retouchTools";
 import { editTextAt, typeTool } from "./text/typeTool";
 import { penTool } from "./vector/penTool";
@@ -406,6 +407,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         transform: null,
         filter: null,
         text: null,
+        style: null,
       })
       .catch(() => undefined),
   );
@@ -458,6 +460,7 @@ function moveTool(env: ToolEnv): ViewportTool {
           transform: null,
           filter: null,
           text: null,
+          style: null,
         })
         .then(() => {
           commit(dx, dy);
@@ -473,6 +476,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         transform: null,
         filter: null,
         text: null,
+        style: null,
       });
     },
     key: (event) => {
@@ -643,7 +647,9 @@ export function makeTool(env: ToolEnv, ants: readonly (readonly Pt[])[]): Viewpo
                           ? penTool(env)
                           : t.tool === "pathSelect"
                             ? selectTool(env)
-                            : { cursor: "grab" });
+                            : t.tool === "artboard"
+                              ? artboardTool(env)
+                              : { cursor: "grab" });
   const own = tool.draw;
   const ownDouble = tool.doubleClick;
   return {

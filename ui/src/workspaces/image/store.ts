@@ -31,6 +31,7 @@ export type ToolId =
   | "shape"
   | "pen"
   | "pathSelect"
+  | "artboard"
   | "hand"
   | "zoom";
 
@@ -150,6 +151,8 @@ export interface ToolState {
    * anchor deletes it, like photoshop's auto add and delete */
   autoAddDelete: boolean;
   pathSelect: PathSelectKind;
+  /** the background a new artboard starts with, none for see through */
+  artboardBackground: Rgba | null;
 }
 
 export const defaultBrush: BrushSettings = {
@@ -247,6 +250,7 @@ export const defaultTools: ToolState = {
   penKind: "pen",
   autoAddDelete: true,
   pathSelect: "path",
+  artboardBackground: [1, 1, 1, 1],
 };
 
 const KEY = "vellum.imageTools";
