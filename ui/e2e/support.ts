@@ -63,3 +63,10 @@ export async function nextDialog(page: Page, paths: string[]) {
 }
 
 export const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+/** makes the next save dialog return this path */
+export async function nextSave(page: Page, path: string) {
+  await page.evaluate((path) => {
+    (window as unknown as { __fake: { nextSave: string[] } }).__fake.nextSave.push(path);
+  }, path);
+}

@@ -210,26 +210,28 @@ export function Toolbox({
   return (
     <nav
       aria-label="Tools"
-      className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-line bg-panel py-2"
+      className="flex min-h-0 w-11 shrink-0 flex-col items-center gap-0.5 border-r border-line bg-panel py-2"
     >
-      {entries.map((e) => {
-        const Icon = e.icon(t);
-        return (
-          <IconButton
-            key={e.tool}
-            label={e.label}
-            command={e.command}
-            side="right"
-            active={t.tool === e.tool}
-            icon={<Icon className="size-4" />}
-            onClick={() => {
-              t.set({ tool: e.tool });
-            }}
-          />
-        );
-      })}
-      <span className="flex-1" />
-      <div className="relative mb-1 size-9">
+      {/* the tools scroll on a short window, so the colours below always stay in reach */}
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none]">
+        {entries.map((e) => {
+          const Icon = e.icon(t);
+          return (
+            <IconButton
+              key={e.tool}
+              label={e.label}
+              command={e.command}
+              side="right"
+              active={t.tool === e.tool}
+              icon={<Icon className="size-4" />}
+              onClick={() => {
+                t.set({ tool: e.tool });
+              }}
+            />
+          );
+        })}
+      </div>
+      <div className="relative mb-1 size-9 shrink-0">
         <Tooltip text="Background colour" side="right">
           <span
             className="absolute right-0 bottom-0 size-6 rounded-sm border border-line-strong shadow-1"

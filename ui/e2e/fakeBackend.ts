@@ -1309,6 +1309,28 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         layer.shape = params.shape;
         layer.bounds = shapeBounds(params.shape as FakeShape);
         imageStep(doc, "Edit shape", record.kind, image);
+      } else if (record.kind === "image.style.set") {
+        const ids = (params.ids as number[] | undefined) ?? [image.active];
+        for (const layer of image.layers.filter((l) => ids.includes(l.id as number))) {
+          if (layer.adjustment) throw new Error("An adjustment layer cannot have a layer style.");
+          layer.style = params.style ?? null;
+        }
+        imageStep(doc, params.paste ? "Paste layer style" : "Layer style", record.kind, image);
+      } else if (record.kind === "image.artboard.set") {
+        const art = params.artboard as { rect: Json; background: unknown } | null;
+        if (params.id === null || params.id === undefined) {
+          if (!art) throw new Error("Draw an artboard first.");
+          const id = image.nextId++;
+          const name = typeof params.name === "string" ? params.name : `Artboard ${String(id)}`;
+          image.layers.push(imageLayer(id, name, { group: true, artboard: art, bounds: art.rect }));
+          image.active = id;
+        } else {
+          const layer = image.layers.find((l) => l.id === params.id);
+          if (!layer) throw new Error("That artboard is gone.");
+          layer.artboard = art;
+          if (art) layer.bounds = art.rect;
+        }
+        imageStep(doc, "Artboard", record.kind, image);
       } else if (record.kind === "image.vector_mask.set") {
         const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
         if (!layer) throw new Error("Pick a layer first.");
@@ -1347,6 +1369,11 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     },
   });
 
+  let nextOutputJob = 9000;
+  const output = (kind: string, args: Json) => {
+    fake.outputs.push({ kind, ...args });
+    return nextOutputJob++;
+  };
   const handlers: Record<string, (args: Json) => unknown> = {
     app_info: () => ({ version: "0.1.0", settingsPath: "/fake/settings.json", os: "linux" }),
     get_settings: () => state.settings,
@@ -1591,11 +1618,65 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       return null;
     },
     "plugin:dialog|open": () => fake.nextDialog.shift() ?? null,
+    "plugin:dialog|save": () => fake.nextSave.shift() ?? null,
+    // photoshop files, layers and artboards to files and save for web run as jobs; the fake
+    // only records what it was asked to write
+    image_save_psd: (args) => output("psd", args),
+    image_export_layers: (args) => output("layers", args),
+    image_export_artboards: (args) => output("artboards", args),
+    image_save_web: (args) => output("web", args),
+    // the same binary blob as vellum-image's WebPreview::pack, over a plain picture: the
+    // original is a grey ramp and the optimised side is slightly tinted, so panes differ
+    image_web_frame: (args) => {
+      const options = args.options as {
+        format: string;
+        quality: number;
+        scale: number;
+        target: { amount: number; unit: string } | null;
+      };
+      const view = args.view as { x: number; y: number; w: number; h: number };
+      fake.webFrames.push({ options, view });
+      const width = Math.max(1, Math.round((VIEW_W * options.scale) / 100));
+      const height = Math.max(1, Math.round((VIEW_H * options.scale) / 100));
+      const per = options.format === "png" ? 0.5 : options.format === "webp" ? 0.03 : 0.06;
+      let bytes = Math.round(width * height * 4 * per * (0.2 + options.quality / 125));
+      if (options.target) {
+        const unit = options.target.unit === "MiB" ? 1_048_576 : 1_000_000;
+        bytes = Math.min(bytes, Math.round(options.target.amount * unit));
+      }
+      const meta = {
+        bytes,
+        millis: 42,
+        changes: [`Quality ${String(options.quality)} out of 100.`],
+        width,
+        height,
+        view,
+      };
+      const json = new TextEncoder().encode(JSON.stringify(meta));
+      const pixels = view.w * view.h;
+      const out = new ArrayBuffer(4 + json.length + pixels * 8);
+      new DataView(out).setUint32(0, json.length, true);
+      new Uint8Array(out, 4, json.length).set(json);
+      const bytesView = new Uint8Array(out);
+      const start = 4 + json.length;
+      for (let i = 0; i < pixels; i++) {
+        const g = 40 + ((i % view.w) * 160) / view.w;
+        bytesView.set([g, g, g, 255], start + i * 4);
+        bytesView.set([g + 20, g, g - 10, 255], start + (pixels + i) * 4);
+      }
+      return out;
+    },
   };
 
   const fake = {
     /** paths the next file dialogs return */
     nextDialog: [] as (string[] | null)[],
+    /** paths the next save dialogs return */
+    nextSave: [] as (string | null)[],
+    /** every save for web preview the window asked for */
+    webFrames: [] as { options: unknown; view: unknown }[],
+    /** the saves and exports the window started: photoshop, layers, artboards, web */
+    outputs: [] as Record<string, unknown>[],
     /** jobs waiting for the test to finish them */
     pendingJobs: [] as (() => void)[],
     finishJobs: () => {
