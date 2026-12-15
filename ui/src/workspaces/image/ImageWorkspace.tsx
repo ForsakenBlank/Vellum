@@ -224,6 +224,18 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     view?.redraw();
   }, [sendPreview, maskView, transform, view, filterPreview, typePreview, stylePreview]);
 
+  // the style panel narrows the picture, so fit it again once the layout has settled, both
+  // when the panel opens and when it closes: the layer being styled must not hide behind it
+  const styleOpen = styleLayer !== null;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      view?.fit();
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [styleOpen, view]);
+
   // the crop box follows the canvas, and leaves with the crop tool
   const cropKind = tools.cropKind;
   const width = state?.width;

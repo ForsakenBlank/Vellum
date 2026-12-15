@@ -83,14 +83,14 @@ export function LayerStyleDialog({
       icon={Sparkles}
       subtitle={`on ${layer.name}`}
       testId="layer-style"
-      width="w-[34rem]"
+      width="w-[30rem]"
       okTooltip="Apply the style as one step you can undo"
       busy={false}
       onOk={ok}
       onCancel={onClose}
     >
       <div className="flex min-h-0 gap-3">
-        <div className="flex w-44 shrink-0 flex-col gap-2">
+        <div className="flex w-36 shrink-0 flex-col gap-2">
           <ul aria-label="Effects" className="flex flex-col gap-0.5">
             {EFFECTS.map((e) => {
               const on = isOn(style, e.key);

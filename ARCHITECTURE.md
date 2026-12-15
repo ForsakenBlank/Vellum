@@ -526,6 +526,10 @@ No media files are committed. `testmedia.rs` makes about 30 small files on deman
 
 **Not covered by generated files:** real camera raws from each vendor (rawler's own suite covers those), HEIC (FFmpeg cannot write it; the tile check is unit tested), and real hardware encoders (the CI runners have no GPUs; the argument building for each API is unit tested).
 
+- Save for web: the engine's encoder notes (`WebPreview.changes`, for example the quality an export to a size settled on) are shown as the engine wrote them. The shipped e2e backend draws a plain picture, so the pixels of the two panes are checked in the real app and in the rust tests, not in Playwright.
+
+- **The real app was run again for step 6g** (a debug build on Xvfb with openbox and the engine on lavapipe, `VELLUM_GPU=software`): a layered PSD, an adjustment, text, a shape, a layer style, an artboard, the filter gallery and liquify, save for web with a size target (the saved file matched the preview byte for byte), save as PSD read by ImageMagick, and the saved PSD reopened. It found the short window toolbox overflow and the PSD file mode, both fixed.
+
 ### Alternatives considered
 
 - *`ffmpeg-next` (linked FFmpeg).* See above: build pain on three OSes, crashes in process, unsafe FFI. Still the likely choice for the phase 8 playback decoder if a long running FFmpeg process is not fast enough.
@@ -781,6 +785,10 @@ The display side, measured in Chromium against the e2e backend: 56 to 57 frames 
 - *Invalidating with dirty flags.* Every edit would have to know what it affects downstream, at every zoom level. Content keys make stale results impossible to hit.
 - *Render pipelines with fixed function blending.* Fewer passes for Normal, but most blend modes need to read the backdrop, which only a compute pass (or a framebuffer fetch that WebGPU does not have) can do.
 
+- *Previewing a layer style by writing it and undoing on cancel*, or drawing it in the window. Steps merge only for the same settings, so OK would be several steps, and the window cannot draw blurs, bevels and gradients as the engine does. `StylePreview` lets the engine draw the dialog's style in place of the stored one.
+- *Save for web as two JSON pictures.* Pixels as number arrays are many times the size of the bytes. One binary blob that the window slices (`parseWebFrame`) keeps a 4 megapixel preview to about 32 MB of memory with no parsing cost.
+- *Saving for web with the ordinary export command.* `ExportOptions` has no scale and the preview must equal the file, so `image_save_web` runs the same code as the preview.
+
 ### Known limits
 
 - The gpu path has only been measured on software Vulkan here; see the benchmarks.
@@ -910,6 +918,36 @@ The tests use a writer that lives only in the tests (`tests/common/psd_writer.rs
 
 `export.rs` renders the visible layers a tile at a time, then encodes. PNG stays 16 bit for 16 and 32 bit documents (32 bit is linear, so it goes out sRGB encoded). JPEG and AVIF go over a background colour. WebP and AVIF go through FFmpeg like the quick tools. "Fit under a size" calls phase 3's `size::image::squeeze`, made public for this, so the image editor and Export to X MB share one quality search and scaling ladder. The colour profile is written into PNG (`iCCP`), JPEG (`APP2` segments) and WebP (a `VP8X` header and an `ICCP` chunk); FFmpeg cannot put one in an AVIF, so AVIF is converted to sRGB instead. Export is a job whose result is a quick tool result, so the jobs panel opens it.
 
+### Photoshop saving
+
+`psd_write.rs` writes PSD, or PSB when the file name ends in `.psb` (Photoshop needs it past 30000 pixels a side, and a PSD that big is refused with a message), through the `image_save_psd` job. Layers keep their names, groups (pass through and open or closed), masks, clipping, blend modes, opacity, fill, visibility, colour labels and locks, and 16 and 32 bit documents keep their depth (`Lr16` and `Lr32` blocks). Photoshop's own descriptors for type, shapes, smart objects, layer styles and most adjustments are large and undocumented, so each of those is written as pixels that look the same:
+
+| In Vellum | In the file |
+| --- | --- |
+| text, shape, fill and smart object layers | the pixels they draw |
+| layer styles | drawn into the layer's pixels |
+| adjustment layers other than invert, posterize, threshold and levels | what they make of the layers below, as a pixel layer named "... (applied)" |
+| vector masks | merged into the layer mask |
+| artboards | plain groups; the artboard's box and background are not kept |
+
+Editable type, styles and shapes therefore do not round trip through a PSD; the `.vellum` file keeps them. The window says this in the toast after saving.
+
+### Layer styles in the window
+
+The dialog (`style/LayerStyleDialog.tsx`) takes over the side column like Camera Raw (`warp/WarpPanel.tsx`), so the picture stays on screen. It edits a copy of the layer's `LayerStyle`; nothing reaches the document until OK, which sends one `image.style.set` (merged with the previous step only when it is the same layer and kind, so a repeated edit is a single undo). While open, every change goes through `PreviewRequest.style` (`compose::StylePreview`, a layer id and the style to draw in place of the stored one, or none to draw it without a style), the same idea as the filter and text previews. Each preview request replaces all earlier preview fields, so every tool that sends one sends `style: null`. An effect that is switched off stays in the style with `blend.enabled` false, so settings survive a tick off and on. Gradient overlays span the whole canvas in the engine, not the layer, so the dialog has an "Align with layer" button that rewrites the gradient endpoints to the layer's bounds (`styleModel.alignGradient`).
+
+Style presets saved by the user live in the window's local storage (`style/styleStore.ts`) beside the built in ones from the catalogue; the copied style for copy and paste is a window store too. Group and adjustment layers cannot be styled (`canStyle`), matching the engine, which rejects them.
+
+### Artboards
+
+An artboard is a group layer with `artboard: Some({ rect, background })` set by `image.artboard.set`. The artboard tool (Shift V) draws, resizes and moves them on the overlay with the maths in `artboard/artboardMath.ts`; the engine draws the background and clips the group's children to the rectangle. Export artboards writes one file per artboard through `image_export_artboards`.
+
+### Save for web
+
+The dialog (`output/SaveForWebDialog.tsx`) shows the picture as it is and as the file will look. The window asks the engine for `image_web_frame`, which encodes the picture with the chosen settings, decodes the file again, and returns one binary blob (`WebPreview::pack`: a little endian length, JSON with the real byte count, the encode time in milliseconds, the encoder's notes and the region sent, then the optimised pixels, then the original pixels, both straight sRGB rgba8). Raw pixels over JSON would be several times heavier, so it travels as a `tauri::ipc::Response`. A picture of 4 megapixels or less after scaling is sent whole; a bigger one is sent as a region of at most 2048 pixels a side around the point being looked at, and the window asks again when the view leaves it. The size and time shown are therefore those of the whole file, since the engine always encodes all of it and sends only the part in view.
+
+Requests are debounced by a quarter second and guarded by a ticket so an old answer never replaces a new one. Both panes draw at one camera (`webModel.ts`), so a drag or the wheel moves them together. "Fit under a size" reuses `vellum_export::size::image::squeeze` through `WebOptions.target`, so the picture the right pane shows is the one the search settled on, scaled back up to the document size for the comparison. The Save button runs `image_save_web`, a job using the same `web_document` and `web_export_options` helpers as the preview, so the file written is the file shown.
+
 ### Rulers, guides and snapping
 
 Guides are part of the document (`ImageDocument.guides`, saved in the manifest), so adding, moving and deleting one are commands that undo; whether they show, lock or snap is per window, like the tool options. Rulers, guides, the grid and the pink smart guide lines are drawn by one wrapper around whatever tool is active (`aids.ts`), on the viewport's overlay with its camera, so they never lag the picture. Presses on a ruler drag out a guide; with the move tool a guide can be dragged, and dropping it back on a ruler deletes it. A shared snapper lines up the move tool, marquees, free transform and crop with guides, the grid, the canvas edges and middle, and other layers' edges and middles, within six screen pixels; Ctrl turns it off for one drag. Rulers show while the view is straight (a turned view has no sensible ruler).
@@ -986,3 +1024,7 @@ The p95 frames are the ones where the brush crosses into new display tiles. The 
 - Path booleans are live path operations; there is no command that merges a shape's items into one outline. The custom shapes are the engine's six; shape libraries cannot be loaded. Stroke path paints with the brush settings, with no tool choice or simulated pressure. The curvature pen sets handles only while its subpath is being drawn.
 - Moving a path or anchors redraws the layer's pixels when the drag ends, not during it. PSD files keep shape and vector mask pixels, not their paths.
 - Text on a path follows the first subpath of a saved path or a path shape. Font previews in the browser are drawn by the engine one batch at a time, so a long scroll fills in as it goes.
+- Layer styles: a gradient overlay is drawn across the canvas, not the layer, so it needs "Align with layer"; group and adjustment layers cannot be styled; user style presets live in the window's local storage. Saving a PSD draws the style into the pixels, so it cannot be edited again after reopening the PSD.
+- Save for web: a picture over 4 megapixels is previewed in a 2048 pixel region, so zooming far out shows only that part; the file size is always the whole file's. Optimised pixels are shown as decoded, so a colour profile that was not embedded shows as sRGB.
+- The window under a software WebKitGTK can leave the picture canvas stale after a shape is added, until something else repaints (a zoom, a tool change). The engine's tiles were checked to be right (a pixel count in the frame, and a hub test over the same graph), so this looks like the webview not presenting a WebGL canvas that changed with no other page change; it was not seen to matter in a real desktop session and is not fixed.
+- The Info panel's preview of a 16 bit PSD (from the media core's flattened reader) is garbled for files Vellum writes, though ImageMagick and Vellum's own reader show them correctly.

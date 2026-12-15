@@ -4,6 +4,28 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6g: layer styles, Photoshop saving and export dialogs (2026-12-15)
+
+Added
+
+- A Layer style dialog (Layer menu, or click the fx badge) in place of the side column, so the picture stays on screen and refits to the room left: a list of effects with checkboxes (bevel and emboss, stroke, inner shadow, inner glow, satin, colour, gradient and pattern overlay, outer glow, drop shadow) and the settings of the picked one on the right. Every change shows on the canvas while the dialog is open; OK is one step, Cancel and Esc leave the picture as it was. Start from a built in style, save your own, and Reset. A gradient overlay has an Align with layer button, because the engine draws it across the whole picture.
+- fx badges on layers that have a style, with the effects named in the tooltip; click one to open the dialog. Right click a layer for Layer style, Copy, Paste, Hide or Show and Clear layer style, also in the Layer menu and the palette.
+- A Styles panel with the built in presets and your own: click to apply, save the picked layer's style under a name, delete your own.
+- The artboard tool (Shift V): drag to make an artboard, drag its handles to resize it, drag inside to move it, pick its background colour, make one from a group, or remove it.
+- File menu: Save as Photoshop file (PSD, or PSB for very large pictures), Export as, Save for web, Export layers to files and Export artboards. Every one of them runs as a job and says so.
+- Save for web: the picture as it is and as the file will look, side by side, with one shared zoom and pan (drag, wheel, fit, 100 percent), format and quality, fit under a size (export to X MB) with the usual presets, a smaller size, the real size of the encoded file, how long encoding took, and what the encoder had to change. The file saved is the file shown.
+- Export layers to files (trimmed or full size, hidden layers, inside groups, numbered) and Export artboards.
+- Engine: the preview request can carry a layer style that stands in for the stored one (`PreviewRequest.style`); the web preview reports its encode time and notes, takes an export to a size and a profile option, and comes as one binary blob (`image_web_frame`); `image_save_web` saves exactly what the preview showed. Older documents and callers are unchanged.
+
+Fixed
+
+- A Photoshop file saved by Vellum could only be read by its owner, because it was written through a private temporary file. It now takes the usual mode, or the mode of the file it replaces.
+- The toolbox ran off the bottom of a short window and pushed the page up under the pointer. It now scrolls inside its own column and keeps the colours in reach.
+
+Checked in the real app
+
+- Built and run on Linux under Xvfb with openbox, the window loaded from the Vite dev server and the engine on a software Vulkan adapter. A layered PSD opened through File, Open; a Vibrance adjustment layer, a line of text, a rectangle shape, a layer style on the shape and an artboard were made; the Filter gallery and Liquify were opened and cancelled; Save for web showed both sides, a 9.7 KB JPEG for a 10 KB target ("Scaled down from 900x600 to 533x355"), and the saved file was 9,653 bytes at 533 by 355; Save as Photoshop file wrote a PSD that ImageMagick reads with its layers and the style drawn in, and Vellum reopened it. The session was also restored from autosave after the app was killed.
+
 ### Phase 6, step 6f: shapes, pen tools and paths (2026-12-15)
 
 Added

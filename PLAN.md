@@ -50,7 +50,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6d | Retouching tools, liquify, puppet warp | Done | Sonnet 5.5 | high | 0.6% | 37.2% |
 | 6e | Text tool and fonts | Done | Opus 5.5 | high | 0.6% | 37.8% |
 | 6f | Shapes, pen tools and paths | Done | Opus 5.5 | high | 0.6% | 38.4% |
-| 6g | Layer styles, PSD saving, export dialogs | Not started | Sonnet 5.5 | high | 0.6% | 39% |
+| 6g | Layer styles, PSD saving, export dialogs | Done | Sonnet 5.5 | high | 0.6% | 39% |
 | 7a | AI runtime and model manager | Not started | Opus 5.5 | high | 1% | 40% |
 | 7b | Background remover | Not started | Opus 5.5 | high | 1.2% | 41.2% |
 | 7c | Click to select (SAM 2) | Not started | Opus 5.5 | high | 1% | 42.2% |
@@ -862,11 +862,11 @@ vitest for the bezier hit testing and handle maths, and a playwright test that d
 #### 6g: Layer styles, Photoshop saving and export dialogs
 
 **Done when:**
-- [ ] Layer style dialog with every effect, live on the canvas, with presets
-- [ ] Copy, paste and clear styles, and a styles panel
-- [ ] Save as PSD or PSB, export layers to files, export artboards, artboard tool
-- [ ] Save for web with a side by side comparison and the real file size
-- [ ] Phase 6 checked in the real app; all phase 6 boxes ticked
+- [x] Layer style dialog with every effect, live on the canvas, with presets
+- [x] Copy, paste and clear styles, and a styles panel
+- [x] Save as PSD or PSB, export layers to files, export artboards, artboard tool
+- [x] Save for web with a side by side comparison and the real file size
+- [x] Phase 6 checked in the real app; all phase 6 boxes ticked
 
 **Model:** Sonnet 5.5 · **Effort:** high
 

@@ -10,7 +10,7 @@
 //! that look the same: text, shapes, fills and smart objects as what they draw, styles
 //! drawn into their layer, and adjustments other than invert, posterize, threshold and
 //! levels as what they make of the layers below them. vector masks are merged into the
-//! layer mask. `ARCHITECTURE.md` section 26 lists what each kind becomes.
+//! layer mask. `ARCHITECTURE.md` section 25 (photoshop saving) lists what each kind becomes.
 
 use std::io::Write;
 use std::path::Path;
@@ -672,7 +672,37 @@ pub fn save(doc: &ImageDocument, path: &Path) -> Result<(), String> {
         .map_err(|err| format!("The file could not be written: {err}"))?;
     tmp.write_all(&bytes)
         .map_err(|err| format!("The file could not be written: {err}"))?;
+    // a temporary file is private to its owner; the saved file should look like any other
+    // file the person saves, or like the file it replaces
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path).map_or(0o644, |m| m.permissions().mode() & 0o777);
+        tmp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(mode))
+            .map_err(|err| format!("The file could not be written: {err}"))?;
+    }
     tmp.persist(path)
         .map_err(|err| format!("The file could not be saved: {}", err.error))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_file_is_readable_like_any_other_and_keeps_the_mode_of_the_one_it_replaces() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("folder");
+        let path = dir.path().join("a.psd");
+        let doc = ImageDocument::new("t", 8, 8, Depth::U8, Some([1.0; 4]));
+        save(&doc, &path).expect("save");
+        let mode = |p: &Path| std::fs::metadata(p).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o644);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+        save(&doc, &path).expect("save again");
+        assert_eq!(mode(&path), 0o600);
+    }
 }

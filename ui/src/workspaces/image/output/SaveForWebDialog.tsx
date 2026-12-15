@@ -271,7 +271,7 @@ export function SaveForWebDialog({
             </Button>
             {meta && (
               <p className="min-w-0 flex-1 truncate text-right text-2xs text-fg-muted">
-                {`The file is ${String(meta.width)} × ${String(meta.height)} px`}
+                {`Size before fitting: ${String(meta.width)} × ${String(meta.height)} px`}
                 {!whole ? ". This picture is big, so only the part in view is previewed." : ""}
               </p>
             )}
