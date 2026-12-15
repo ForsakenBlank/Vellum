@@ -81,6 +81,7 @@ export async function commitTransform(fail: (err: unknown) => void): Promise<voi
         showMask: null,
         transform: null,
         filter: null,
+        text: null,
       });
       return;
     }
@@ -95,7 +96,13 @@ export function cancelTransform() {
   if (!t) return;
   useSessions.getState().setTransform(null);
   void ipc
-    .imagePreview(t.doc, { offset: null, showMask: null, transform: null, filter: null })
+    .imagePreview(t.doc, {
+      offset: null,
+      showMask: null,
+      transform: null,
+      filter: null,
+      text: null,
+    })
     .catch(() => undefined);
 }
 

@@ -4,6 +4,7 @@ import type { BrushSettings } from "../../bindings/BrushSettings";
 import type { Combine } from "../../bindings/Combine";
 import type { FillSettings } from "../../bindings/FillSettings";
 import type { GradientKind } from "../../bindings/GradientKind";
+import { type TypeStyle, defaultTypeStyle } from "./text/textModel";
 
 // the image editor's tools and their options. this is per window and only a convenience,
 // like the palette's recent commands, so it is remembered in local storage rather than
@@ -23,6 +24,7 @@ export type ToolId =
   | "heal"
   | "tone"
   | "blur"
+  | "text"
   | "hand"
   | "zoom";
 
@@ -86,6 +88,8 @@ export interface ToolState {
   sampleLayers: "current" | "all";
   foreground: Rgb;
   background: Rgb;
+  /** what new text starts with */
+  typeStyle: TypeStyle;
 }
 
 export const defaultBrush: BrushSettings = {
@@ -178,6 +182,7 @@ export const defaultTools: ToolState = {
   sampleLayers: "all",
   foreground: [0, 0, 0],
   background: [1, 1, 1],
+  typeStyle: defaultTypeStyle,
 };
 
 const KEY = "vellum.imageTools";
@@ -198,6 +203,11 @@ function load(): ToolState {
           retouch: { ...defaultTools.retouchBrush.retouch, ...saved.retouchBrush?.retouch },
         },
         bucket: { ...defaultTools.bucket, ...saved.bucket },
+        typeStyle: {
+          ...defaultTools.typeStyle,
+          ...saved.typeStyle,
+          paragraph: { ...defaultTools.typeStyle.paragraph, ...saved.typeStyle?.paragraph },
+        },
       };
     }
   } catch {

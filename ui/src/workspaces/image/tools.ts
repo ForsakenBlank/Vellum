@@ -4,6 +4,7 @@ import type { Shape } from "../../bindings/Shape";
 import type { ViewportContext, ViewportTool } from "../../components/viewport/tool";
 import { ipc } from "../../lib/ipc";
 import { retouchTool } from "./retouch/retouchTools";
+import { editTextAt, typeTool } from "./text/typeTool";
 import { combineFor, findLayer, marqueeBox, snapAngle, snapBox } from "./geometry";
 import type { StrokePoint } from "../../bindings/StrokePoint";
 import {
@@ -401,6 +402,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         showMask: null,
         transform: null,
         filter: null,
+        text: null,
       })
       .catch(() => undefined),
   );
@@ -447,7 +449,13 @@ function moveTool(env: ToolEnv): ViewportTool {
       env.snap.clear();
       const [dx, dy] = delta;
       void ipc
-        .imagePreview(env.doc, { offset: null, showMask: null, transform: null, filter: null })
+        .imagePreview(env.doc, {
+          offset: null,
+          showMask: null,
+          transform: null,
+          filter: null,
+          text: null,
+        })
         .then(() => {
           commit(dx, dy);
         })
@@ -461,6 +469,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         showMask: null,
         transform: null,
         filter: null,
+        text: null,
       });
     },
     key: (event) => {
@@ -623,10 +632,16 @@ export function makeTool(env: ToolEnv, ants: readonly (readonly Pt[])[]): Viewpo
                   ? eyedropperTool(env)
                   : t.tool === "zoom"
                     ? zoomTool(env)
-                    : { cursor: "grab" });
+                    : t.tool === "text"
+                      ? typeTool(env)
+                      : { cursor: "grab" });
   const own = tool.draw;
+  const ownDouble = tool.doubleClick;
   return {
     ...tool,
+    // a double click on a text layer edits it, whatever the tool
+    doubleClick: (event, cx) =>
+      ownDouble?.(event, cx) === true || editTextAt(env, cx.toDoc(event.clientX, event.clientY)),
     draw: (g, cx, time) => {
       const animating = drawAnts(g, cx, ants, time);
       const more = own?.(g, cx, time) ?? false;

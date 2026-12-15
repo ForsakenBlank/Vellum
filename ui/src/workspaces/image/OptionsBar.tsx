@@ -7,6 +7,7 @@ import { Check, Num, Pick } from "./optionControls";
 import { RetouchOptions } from "./retouch/RetouchOptions";
 import { useSessions } from "./session";
 import { type ToolState, useImageTools } from "./store";
+import { TypeOptions } from "./text/TypeOptions";
 import { CropOptions, TransformOptions } from "./TransformOptions";
 
 // the bar along the top of the canvas with the current tool's options, like photoshop's
@@ -508,6 +509,9 @@ export function OptionsBar({
           />
         </>
       );
+      break;
+    case "text":
+      body = <TypeOptions doc={doc} state={state} fail={fail} />;
       break;
     case "move":
       body = (

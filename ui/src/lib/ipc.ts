@@ -1,5 +1,10 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import type { FontFamily } from "../bindings/FontFamily";
+import type { FontPreview } from "../bindings/FontPreview";
+import type { GoogleFont } from "../bindings/GoogleFont";
+import type { TextLayer } from "../bindings/TextLayer";
+import type { TextLayout } from "../bindings/TextLayout";
 import type { AnimEstimate } from "../bindings/AnimEstimate";
 import type { AnimOptions } from "../bindings/AnimOptions";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -199,4 +204,11 @@ export const ipc = {
     invoke<null>("image_puppet", { document, pins, rigidity }),
   imageWarpEnd: (document: string, keep: boolean, title: string) =>
     invoke<null>("image_warp_end", { document, keep, title }),
+  imageTextLayout: (text: TextLayer) => invoke<TextLayout>("image_text_layout", { text }),
+  imageFonts: () => invoke<FontFamily[]>("image_fonts"),
+  imageFontPreviews: (families: string[], text: string, size: number) =>
+    invoke<FontPreview[]>("image_font_previews", { families, text, size }),
+  imageGoogleFonts: () => invoke<GoogleFont[]>("image_google_fonts"),
+  imageDownloadFont: (font: GoogleFont) => invoke<JobId>("image_download_font", { font }),
+  imageMissingFonts: (document: string) => invoke<string[]>("image_missing_fonts", { document }),
 };

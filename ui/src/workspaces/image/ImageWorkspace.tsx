@@ -43,6 +43,12 @@ import { ChannelsPanel, ColorPanel } from "./SidePanels";
 import { CanvasSizeDialog, ExportDialog, GridDialog, ImageSizeDialog } from "./sizeDialogs";
 import { brushOf, useImageTools } from "./store";
 import { Toolbox } from "./Toolbox";
+import { CharacterPanel } from "./text/CharacterPanel";
+import { FontBrowser } from "./text/FontBrowser";
+import { MissingFontsDialog } from "./text/MissingFontsDialog";
+import { TextInput } from "./text/TextInput";
+import { beginText, commitText, useTextSession } from "./text/textSession";
+import { WarpTextPanel } from "./text/WarpTextPanel";
 import { drawAnts, latest, makeTool } from "./tools";
 import { useViewCamera } from "./viewCamera";
 import type { Snap } from "./transformMath";
@@ -58,6 +64,11 @@ import {
 
 type Pt = [number, number];
 type Dialogs = "canvas" | "image" | "export" | "grid" | null;
+
+/** true if any text layer could not find its font when it was last drawn */
+function anyMissingFont(layers: ImageState["layers"]): boolean {
+  return layers.some((l) => l.text?.missingFont === true || anyMissingFont(l.children));
+}
 
 function useImageState(doc: string): ImageState | null {
   const summary = useDocuments((s) => s.summaries[doc]);
@@ -98,6 +109,15 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   // the filter gallery, on a layer: new filter, or one smart filter being edited
   const [gallery, setGallery] = useState<{ layer: number; filter: number | null } | null>(null);
   const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
+  // the type tool's side panels: the font browser, warp text, and missing fonts
+  const [fontBrowser, setFontBrowser] = useState(false);
+  const [warpText, setWarpText] = useState<{ opened: boolean } | null>(null);
+  const [missingFonts, setMissingFonts] = useState<string[] | null>(null);
+  const typing = useTextSession((s) => (s.session?.doc === id ? s.session : null));
+  const typePreview = useMemo(
+    () => (typing ? { layer: typing.layer, text: typing.text } : null),
+    [typing],
+  );
   const catalogue = useCatalogue();
   const missing = useMissingLinks(id, state);
   const aids = useAids();
@@ -177,9 +197,10 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           ? { target: transform.target, spec: transformSpec(transform) }
           : null,
       filter: filterPreview,
+      text: typePreview,
     });
     view?.redraw();
-  }, [sendPreview, maskView, transform, view, filterPreview]);
+  }, [sendPreview, maskView, transform, view, filterPreview, typePreview]);
 
   // the crop box follows the canvas, and leaves with the crop tool
   const cropKind = tools.cropKind;
@@ -204,11 +225,34 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     view?.redraw();
   }, [crop, view]);
 
-  // picking another tool applies a free transform, like photopea
+  // picking another tool applies a free transform, like photopea, and commits text
   const toolId = tools.tool;
   useEffect(() => {
     if (useSessions.getState().transform?.doc === id) void commitTransform(fail);
+    const text = useTextSession.getState().session;
+    if (toolId !== "text" && text?.doc === id && text.typing) commitText().catch(fail);
   }, [toolId, id, fail]);
+  // text still open when the picture's tab goes is kept, not lost
+  useEffect(
+    () => () => {
+      if (useTextSession.getState().session?.doc === id) commitText().catch(fail);
+    },
+    [id, fail],
+  );
+
+  // a picture opened with fonts this computer lacks says so once
+  const askedFonts = useRef(false);
+  const missingFontKey = state && !state.loading ? anyMissingFont(state.layers) : false;
+  useEffect(() => {
+    if (!missingFontKey || askedFonts.current) return;
+    askedFonts.current = true;
+    ipc
+      .imageMissingFonts(id)
+      .then((list) => {
+        if (list.length > 0) setMissingFonts(list);
+      })
+      .catch(() => undefined);
+  }, [id, missingFontKey]);
 
   const run = useCallback(
     (kind: string, params: unknown = {}) => {
@@ -323,6 +367,56 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       "image.tool.crop": () => {
         set({ tool: "crop" });
+      },
+      "image.tool.text": () => {
+        set({ tool: "text" });
+      },
+      "image.font_browser": () => {
+        setGallery(null);
+        setCameraRaw(false);
+        setWarp(null);
+        setWarpText(null);
+        setFontBrowser(true);
+      },
+      "image.text.character": () => {
+        set({ tool: "text" });
+        window.setTimeout(() => {
+          const panel = document.getElementById("character-panel");
+          panel?.scrollIntoView({ block: "nearest" });
+          panel?.querySelector<HTMLElement>("input")?.focus();
+        }, 0);
+      },
+      "image.text.warp": () => {
+        const open = useTextSession.getState().session;
+        const layer = active();
+        if (open?.doc !== id && !layer?.text) {
+          info("Pick a text layer", "Warp text bends a text layer. Pick one, or type some first.");
+          return;
+        }
+        setGallery(null);
+        setCameraRaw(false);
+        setWarp(null);
+        setFontBrowser(false);
+        if (open?.doc === id) {
+          setWarpText({ opened: false });
+          return;
+        }
+        if (layer?.text) {
+          beginText(id, layer.id, layer.text, { typing: false });
+          setWarpText({ opened: true });
+        }
+      },
+      "image.text.missing_fonts": () => {
+        ipc
+          .imageMissingFonts(id)
+          .then((list) => {
+            if (list.length === 0) {
+              info("No missing fonts", "Every font this picture uses is installed.");
+              return;
+            }
+            setMissingFonts(list);
+          })
+          .catch(fail);
       },
       "image.tool.crop_cycle": () => {
         set({ tool: "crop", cropKind: cycle(["crop", "perspective"] as const, t().cropKind) });
@@ -753,7 +847,8 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
             run("image.quick_mask", { on: !state.quickMask });
           }}
         />
-        <div className="flex min-w-0 flex-1 flex-col p-2">
+        <div className="relative flex min-w-0 flex-1 flex-col p-2">
+          <TextInput doc={id} fail={fail} />
           <GpuViewport
             document={id}
             title={doc.title}
@@ -825,10 +920,29 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
                 : ""}
               {transforming ? " · Enter applies the transform, Esc cancels" : ""}
               {cropping ? " · Enter crops, Esc starts over" : ""}
+              {typing?.typing ? " · Enter commits the text, Esc cancels" : ""}
             </p>
           </div>
         </div>
-        {gallery && !galleryGone && catalogue && !cameraRaw ? (
+        {warpText ? (
+          <WarpTextPanel
+            doc={id}
+            openedSession={warpText.opened}
+            fail={fail}
+            onClose={() => {
+              setWarpText(null);
+            }}
+          />
+        ) : fontBrowser ? (
+          <FontBrowser
+            doc={id}
+            state={state}
+            fail={fail}
+            onClose={() => {
+              setFontBrowser(false);
+            }}
+          />
+        ) : gallery && !galleryGone && catalogue && !cameraRaw ? (
           (() => {
             const layer = findLayer(state.layers, gallery.layer);
             if (!layer) return null;
@@ -901,6 +1015,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
                 void runCommand("image.camera_raw");
               }}
             />
+            {(tools.tool === "text" || active?.text || typing) && (
+              <CharacterPanel doc={id} state={state} fail={fail} />
+            )}
             {active?.adjustment && catalogue && (
               <PropertiesPanel
                 key={active.id}
@@ -968,6 +1085,15 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         fail={fail}
       />
       <GridDialog open={dialog === "grid"} onClose={closeDialog} />
+      <MissingFontsDialog
+        doc={id}
+        open={missingFonts !== null}
+        families={missingFonts ?? []}
+        fail={fail}
+        onClose={() => {
+          setMissingFonts(null);
+        }}
+      />
     </div>
   );
 }

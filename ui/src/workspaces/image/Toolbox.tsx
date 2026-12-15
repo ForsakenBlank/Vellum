@@ -30,6 +30,7 @@ import {
   Magnet,
   Spline,
   VenetianMask,
+  Type,
   type LucideIcon,
 } from "lucide-react";
 
@@ -135,6 +136,12 @@ const entries: Entry[] = [
     command: "image.tool.gradient",
     label: "Gradient and paint bucket",
     icon: (t) => (t.fill === "bucket" ? PaintBucket : Blend),
+  },
+  {
+    tool: "text",
+    command: "image.tool.text",
+    label: "Type: click for a line, drag for a paragraph box, click a path to type along it",
+    icon: () => Type,
   },
   {
     tool: "hand",

@@ -225,6 +225,15 @@ export function MenuBar() {
         <Item kind="image.layer.rasterize" disabled={!isImage} />
       </Menu>
 
+      <Menu label="Type">
+        <Item kind="image.tool.text" disabled={!isImage} />
+        <Item kind="image.text.character" disabled={!isImage} />
+        <Item kind="image.font_browser" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.text.warp" disabled={!isImage} />
+        <Item kind="image.text.missing_fonts" disabled={!isImage} />
+      </Menu>
+
       <Menu label="Filter">
         <Item kind="image.filter_gallery" disabled={!isImage} />
         <Item kind="image.camera_raw" disabled={!isImage} />
