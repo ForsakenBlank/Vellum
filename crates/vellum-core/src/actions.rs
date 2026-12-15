@@ -653,6 +653,15 @@ app_commands! {
     FontBrowser = "image.font_browser", "Type", "Fonts",
         "Browse installed fonts and download Google Fonts.",
         |ctx| { ui(ctx, "image.font_browser") }
+    WarpText = "image.text.warp", "Type", "Warp text",
+        "Bend a text layer into an arc, flag, wave and more. It stays editable.",
+        |ctx| { ui(ctx, "image.text.warp") }
+    MissingFonts = "image.text.missing_fonts", "Type", "Missing fonts",
+        "List the fonts this picture uses that are not installed, and download or replace them.",
+        |ctx| { ui(ctx, "image.text.missing_fonts") }
+    CharacterPanel = "image.text.character", "Type", "Character and paragraph",
+        "Show the font, size, spacing, alignment and OpenType settings for text.",
+        |ctx| { ui(ctx, "image.text.character") }
     ContentAwareFill = "image.content_aware_fill", "Edit", "Content-aware fill",
         "Fill the selection with what is around it.",
         |ctx| { ui(ctx, "image.content_aware_fill") }

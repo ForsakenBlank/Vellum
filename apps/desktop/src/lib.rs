@@ -122,6 +122,7 @@ pub fn run() {
             image::image_google_fonts,
             image::image_download_font,
             image::image_missing_fonts,
+            image::image_text_layout,
             image::image_place,
             image::image_missing_links,
             image::image_open_contents,

@@ -77,6 +77,19 @@ pub struct TextWarp {
     pub vertical: f32,
 }
 
+/// indents and the space around paragraphs, in pixels
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Paragraph {
+    pub indent_left: f32,
+    pub indent_right: f32,
+    /// added to the left indent on the first line of each paragraph, can be negative
+    pub indent_first: f32,
+    pub space_before: f32,
+    pub space_after: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -95,6 +108,9 @@ pub struct TextLayer {
     pub leading: Option<f32>,
     #[serde(default)]
     pub align: TextAlign,
+    /// indents and paragraph spacing, for point and paragraph text
+    #[serde(default)]
+    pub paragraph: Paragraph,
     pub frame: TextFrame,
     /// opentype features switched on or off, eg `liga` 0, `smcp` 1, `ss01` 1
     #[serde(default)]
@@ -126,6 +142,7 @@ impl TextLayer {
             tracking: 0.0,
             leading: None,
             align: TextAlign::Left,
+            paragraph: Paragraph::default(),
             frame: TextFrame::Point { x, y },
             features: BTreeMap::new(),
             variations: BTreeMap::new(),
@@ -217,15 +234,67 @@ impl OutlineBuilder for Outline<'_> {
     }
 }
 
-/// one shaped glyph: id, x and y offset from the line's start, advance, and whether it
-/// is a space (justified lines stretch at those)
-type Placed = (u16, f32, f32, f32, bool);
+/// one shaped glyph: id, x and y offset from the line's start, advance, whether it is a
+/// space (justified lines stretch at those), and the byte in the line's text it came from
+#[derive(Clone, Copy)]
+struct Placed {
+    gid: u16,
+    x: f32,
+    y: f32,
+    advance: f32,
+    space: bool,
+    cluster: usize,
+}
 
 /// a shaped line: glyphs and where each sits, in pixels from the line's start
 struct Line {
     glyphs: Vec<Placed>,
     width: f32,
     spaces: usize,
+}
+
+impl Line {
+    /// where a caret sits at each char boundary of `text` (the text this line was shaped
+    /// from), in pixels from the line's start. `shift` is how far each glyph was pushed
+    /// along, for justified lines. clusters with several characters (ligatures) share
+    /// their glyph's width evenly, and right to left runs measure from the right.
+    fn carets(&self, text: &str, shift: &[f32]) -> Vec<(usize, f32)> {
+        let mut spans: BTreeMap<usize, (f32, f32)> = BTreeMap::new();
+        for (i, g) in self.glyphs.iter().enumerate() {
+            let left = g.x + shift.get(i).copied().unwrap_or(0.0);
+            let e = spans.entry(g.cluster).or_insert((left, left + g.advance));
+            e.0 = e.0.min(left);
+            e.1 = e.1.max(left + g.advance);
+        }
+        let rtl = self.glyphs.len() > 1
+            && self.glyphs.first().map(|g| g.cluster) > self.glyphs.last().map(|g| g.cluster);
+        let (lo, hi) = spans
+            .values()
+            .fold((0.0f32, 0.0f32), |(lo, hi), s| (lo.min(s.0), hi.max(s.1)));
+        let starts: Vec<usize> = spans.keys().copied().collect();
+        let mut out = Vec::new();
+        for (b, _) in text.char_indices() {
+            // the cluster this char belongs to: the last one starting at or before it
+            let k = starts.partition_point(|&c| c <= b);
+            let Some(&c) = k.checked_sub(1).and_then(|k| starts.get(k)) else {
+                out.push((b, if rtl { hi } else { lo }));
+                continue;
+            };
+            let next = starts.get(k).copied().unwrap_or(text.len());
+            let (left, right) = spans[&c];
+            let chars = text.get(c..next).map_or(1, |s| s.chars().count()).max(1);
+            let before = text.get(c..b).map_or(0, |s| s.chars().count());
+            let f = before as f32 / chars as f32;
+            let x = if rtl {
+                right - f * (right - left)
+            } else {
+                left + f * (right - left)
+            };
+            out.push((b, x));
+        }
+        out.push((text.len(), if rtl { lo } else { hi }));
+        out
+    }
 }
 
 struct Shaper<'a> {
@@ -245,17 +314,19 @@ impl Shaper<'_> {
         let mut glyphs = Vec::with_capacity(out.len());
         let mut spaces = 0;
         for (info, pos) in out.glyph_infos().iter().zip(out.glyph_positions()) {
+            let cluster = info.cluster as usize;
             let space = text
-                .get(info.cluster as usize..)
+                .get(cluster..)
                 .and_then(|s| s.chars().next())
                 .is_some_and(char::is_whitespace);
-            glyphs.push((
-                info.glyph_id as u16,
-                pen + pos.x_offset as f32 * self.scale,
-                pos.y_offset as f32 * self.scale,
-                pos.x_advance as f32 * self.scale,
+            glyphs.push(Placed {
+                gid: info.glyph_id as u16,
+                x: pen + pos.x_offset as f32 * self.scale,
+                y: pos.y_offset as f32 * self.scale,
+                advance: pos.x_advance as f32 * self.scale,
                 space,
-            ));
+                cluster,
+            });
             pen += pos.x_advance as f32 * self.scale + self.tracking;
             spaces += usize::from(space);
         }
@@ -266,20 +337,27 @@ impl Shaper<'_> {
         }
     }
 
-    /// greedy word wrap: as many words per line as fit in `width`
-    fn wrap(&self, para: &str, width: f32) -> Vec<String> {
+    /// greedy word wrap: as many words per line as fit, `first` wide on the first line
+    /// and `rest` wide after it. gives each line's byte range in `para` without its
+    /// trailing spaces, and where the next line starts.
+    fn wrap(&self, para: &str, first: f32, rest: f32) -> Vec<(usize, usize, usize)> {
         let mut lines = Vec::new();
-        let mut current = String::new();
-        for word in para.split_inclusive(' ') {
-            let trial = format!("{current}{word}");
-            if !current.is_empty() && self.line(trial.trim_end()).width > width {
-                lines.push(current.trim_end().to_owned());
-                current = word.to_owned();
-            } else {
-                current = trial;
+        let mut start = 0;
+        let mut end = 0;
+        for (at, word) in para.split_inclusive(' ').scan(0, |at, w| {
+            let here = *at;
+            *at += w.len();
+            Some((here, w))
+        }) {
+            let width = if lines.is_empty() { first } else { rest };
+            let trial = para[start..at + word.len()].trim_end();
+            if end > start && self.line(trial).width > width {
+                lines.push((start, start + para[start..end].trim_end().len(), at));
+                start = at;
             }
+            end = at + word.len();
         }
-        lines.push(current.trim_end().to_owned());
+        lines.push((start, start + para[start..end].trim_end().len(), para.len()));
         lines
     }
 }
@@ -362,13 +440,112 @@ pub struct Drawn {
     pub bounds: IRect,
 }
 
+/// one line of text as the type tool sees it: which part of the text it holds and where
+/// a caret stands at each position, so the window can draw the caret and the selection
+/// and turn clicks into positions
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CaretLine {
+    /// the first and last caret position on the line, in utf-16 code units like the
+    /// window's strings. a wrapped line ends where the next one starts.
+    pub start: u32,
+    pub end: u32,
+    /// a caret for each position from start to end: the bottom (descender) and top
+    /// (ascender) of the line there, x0 y0 x1 y1 in document pixels, warp and transform
+    /// included
+    pub carets: Vec<[f32; 4]>,
+}
+
+/// where the carets of a text layer go
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TextLayout {
+    pub lines: Vec<CaretLine>,
+    pub missing_font: bool,
+}
+
+/// a caret's bottom and top, before the warp and transform
+type Caret = [[f64; 2]; 2];
+
+/// a line's first and last byte, and a caret for each char boundary between them
+type CaretRow = (usize, usize, Vec<(usize, Caret)>);
+
+struct Built {
+    contours: Vec<Vec<[f64; 2]>>,
+    missing: bool,
+    lines: Vec<CaretRow>,
+}
+
 /// the outlines of a text layer in document space, and whether its font was missing
 pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
+    let b = build(t, false);
+    (b.contours, b.missing)
+}
+
+/// where the type tool's caret can stand in a text layer
+pub fn layout(t: &TextLayer) -> TextLayout {
+    let b = build(t, true);
+    // byte offsets to utf-16 positions
+    let mut utf16 = vec![0u32; t.text.len() + 1];
+    let mut n = 0u32;
+    for (i, c) in t.text.char_indices() {
+        utf16[i] = n;
+        n += c.len_utf16() as u32;
+    }
+    utf16[t.text.len()] = n;
+    let lines = b
+        .lines
+        .into_iter()
+        .map(|(start, end, carets)| {
+            let (s, e) = (utf16[start], utf16[end]);
+            let mut out = vec![[0.0f32; 4]; (e - s) as usize + 1];
+            let mut last = None;
+            for (byte, [bottom, top]) in &carets {
+                let at = (utf16[*byte] - s) as usize;
+                let c = [
+                    bottom[0] as f32,
+                    bottom[1] as f32,
+                    top[0] as f32,
+                    top[1] as f32,
+                ];
+                if let Some(slot) = out.get_mut(at) {
+                    *slot = c;
+                }
+                // the second half of a surrogate pair stands with its first half
+                if let Some(slot) = out.get_mut(at + 1) {
+                    *slot = c;
+                }
+                last = Some(c);
+            }
+            if let (Some(c), Some(slot)) = (last, out.last_mut()) {
+                *slot = c;
+            }
+            CaretLine {
+                start: s,
+                end: e,
+                carets: out,
+            }
+        })
+        .collect();
+    TextLayout {
+        lines,
+        missing_font: b.missing,
+    }
+}
+
+fn build(t: &TextLayer, want_carets: bool) -> Built {
+    let empty = |missing| Built {
+        contours: Vec::new(),
+        missing,
+        lines: Vec::new(),
+    };
     let Some((face_data, missing)) = fonts::resolve(&t.font) else {
-        return (Vec::new(), true);
+        return empty(true);
     };
     let Some(mut face) = rustybuzz::Face::from_slice(&face_data.data, face_data.index) else {
-        return (Vec::new(), true);
+        return empty(true);
     };
     let vars: Vec<rustybuzz::Variation> = t
         .variations
@@ -387,6 +564,7 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
         .filter_map(|(k, v)| tag(k).map(|tag| rustybuzz::Feature::new(tag, *v, ..)))
         .collect();
     let ascent = f32::from(face.ascender()) * scale;
+    let descent = -f32::from(face.descender()) * scale;
     let shaper = Shaper {
         face,
         features,
@@ -396,6 +574,7 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
     let leading = t.leading();
     let steps = ((size / 8.0).ceil() as usize).clamp(3, 24);
     let mut contours: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut lines_out: Vec<CaretRow> = Vec::new();
     // every glyph goes through one placing function: from glyph units to document pixels
     let mut place = |gid: u16, map: &dyn Fn(f32, f32) -> [f64; 2]| {
         let mut o = Outline {
@@ -408,58 +587,127 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
         shaper.face.outline_glyph(GlyphId(gid), &mut o);
         o.flush();
     };
+    let p = &t.paragraph;
     match &t.frame {
         TextFrame::Point { x, y } | TextFrame::Box { x, y, .. } => {
             let (bx, width, top) = match &t.frame {
                 TextFrame::Box { w, .. } => (*x, Some(*w), *y + ascent),
                 _ => (*x, None, *y),
             };
-            let mut lines: Vec<(String, bool)> = Vec::new();
-            for para in t.text.split('\n') {
+            // each line: drawn bytes, where its carets end, last line of its paragraph,
+            // its indent, and how far its baseline is pushed down by paragraph spacing
+            struct Row {
+                start: usize,
+                end: usize,
+                caret_end: usize,
+                last: bool,
+                indent: f32,
+                drop: f32,
+            }
+            let mut rows: Vec<Row> = Vec::new();
+            let mut drop = 0.0;
+            let mut offset = 0;
+            for (n, para) in t.text.split('\n').enumerate() {
+                if n > 0 {
+                    drop += p.space_after + p.space_before;
+                }
+                let first = p.indent_left + p.indent_first;
                 match width {
                     Some(w) => {
-                        let wrapped = shaper.wrap(para, w);
-                        let n = wrapped.len();
-                        for (i, l) in wrapped.into_iter().enumerate() {
-                            lines.push((l, i + 1 == n));
+                        let rest_w = w - p.indent_left - p.indent_right;
+                        let wrapped = shaper.wrap(para, rest_w - p.indent_first, rest_w);
+                        let count = wrapped.len();
+                        for (i, (s, e, next)) in wrapped.into_iter().enumerate() {
+                            rows.push(Row {
+                                start: offset + s,
+                                end: offset + e,
+                                caret_end: offset + next,
+                                last: i + 1 == count,
+                                indent: if i == 0 { first } else { p.indent_left },
+                                drop,
+                            });
                         }
                     }
-                    None => lines.push((para.to_owned(), true)),
+                    None => rows.push(Row {
+                        start: offset,
+                        end: offset + para.len(),
+                        caret_end: offset + para.len(),
+                        last: true,
+                        indent: first,
+                        drop,
+                    }),
                 }
+                offset += para.len() + 1;
             }
-            for (i, (text, last)) in lines.iter().enumerate() {
+            for (i, row) in rows.iter().enumerate() {
+                let text = &t.text[row.start..row.end];
                 let line = shaper.line(text);
-                let baseline = top + i as f32 * leading;
+                let baseline = top + i as f32 * leading + row.drop;
                 let box_w = width.unwrap_or(0.0);
+                let room = box_w - row.indent - p.indent_right;
                 let mut extra = 0.0;
                 let start = match t.align {
-                    TextAlign::Left => bx,
-                    TextAlign::Center if width.is_some() => bx + (box_w - line.width) / 2.0,
-                    TextAlign::Center => bx - line.width / 2.0,
-                    TextAlign::Right if width.is_some() => bx + box_w - line.width,
-                    TextAlign::Right => bx - line.width,
+                    TextAlign::Left => bx + row.indent,
+                    TextAlign::Center if width.is_some() => {
+                        bx + row.indent + (room - line.width) / 2.0
+                    }
+                    TextAlign::Center => {
+                        bx - line.width / 2.0 + (row.indent - p.indent_right) / 2.0
+                    }
+                    TextAlign::Right if width.is_some() => bx + box_w - p.indent_right - line.width,
+                    TextAlign::Right => bx - line.width - p.indent_right,
                     TextAlign::Justify => {
-                        if width.is_some() && !last && line.spaces > 0 {
-                            extra = (box_w - line.width) / line.spaces as f32;
+                        if width.is_some() && !row.last && line.spaces > 0 {
+                            extra = (room - line.width) / line.spaces as f32;
                         }
-                        bx
+                        bx + row.indent
                     }
                 };
                 let mut shift = 0.0;
-                for (gid, gx, gy, _, space) in &line.glyphs {
-                    let ox = start + gx + shift;
-                    let oy = baseline - gy;
-                    place(*gid, &|ux, uy| {
+                let mut shifts = Vec::with_capacity(line.glyphs.len());
+                for g in &line.glyphs {
+                    let ox = start + g.x + shift;
+                    let oy = baseline - g.y;
+                    shifts.push(shift);
+                    place(g.gid, &|ux, uy| {
                         [f64::from(ox + ux * scale), f64::from(oy - uy * scale)]
                     });
-                    if *space {
+                    if g.space {
                         shift += extra;
                     }
+                }
+                if want_carets {
+                    let mut carets: Vec<(usize, Caret)> = line
+                        .carets(text, &shifts)
+                        .into_iter()
+                        .map(|(b, x)| {
+                            let x = f64::from(start + x);
+                            (
+                                row.start + b,
+                                [
+                                    [x, f64::from(baseline + descent)],
+                                    [x, f64::from(baseline - ascent)],
+                                ],
+                            )
+                        })
+                        .collect();
+                    // trailing spaces the line does not draw stand at its end
+                    let tail = carets.last().map(|c| c.1);
+                    if let Some(c) = tail {
+                        for (b, _) in t.text[row.end..row.caret_end].char_indices().skip(1) {
+                            carets.push((row.end + b, c));
+                        }
+                        if row.caret_end > row.end {
+                            carets.push((row.caret_end, c));
+                        }
+                    }
+                    lines_out.push((row.start, row.caret_end, carets));
                 }
             }
         }
         TextFrame::Path { path, offset } => {
-            let line = shaper.line(&t.text.replace('\n', " "));
+            let flat = t.text.replace('\n', " ");
+            let line = shaper.line(&flat);
             let pts: Vec<[f64; 2]> = path
                 .subpaths
                 .first()
@@ -475,11 +723,12 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
                     TextAlign::Right => offset + total - line.width,
                     _ => *offset,
                 };
-                for (gid, gx, gy, adv, _) in &line.glyphs {
-                    let mid = start + gx + adv / 2.0;
+                for g in &line.glyphs {
+                    let mid = start + g.x + g.advance / 2.0;
                     let (at, dir) = along(&pts, mid);
-                    let half = adv / 2.0;
-                    place(*gid, &|ux, uy| {
+                    let half = g.advance / 2.0;
+                    let gy = g.y;
+                    place(g.gid, &|ux, uy| {
                         let lx = ux * scale - half;
                         let ly = -(uy * scale) - gy;
                         [
@@ -487,6 +736,27 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
                             f64::from(at[1] + dir[1] * lx + dir[0] * ly),
                         ]
                     });
+                }
+                if want_carets {
+                    let carets = line
+                        .carets(&flat, &[])
+                        .into_iter()
+                        .map(|(b, x)| {
+                            let (at, dir) = along(&pts, start + x);
+                            // the normal points below the line, like y does
+                            let n = [-dir[1], dir[0]];
+                            let bottom = [at[0] + n[0] * descent, at[1] + n[1] * descent];
+                            let top = [at[0] - n[0] * ascent, at[1] - n[1] * ascent];
+                            (
+                                b,
+                                [
+                                    [f64::from(bottom[0]), f64::from(bottom[1])],
+                                    [f64::from(top[0]), f64::from(top[1])],
+                                ],
+                            )
+                        })
+                        .collect();
+                    lines_out.push((0, flat.len(), carets));
                 }
             }
         }
@@ -511,15 +781,32 @@ pub fn outlines(t: &TextLayer) -> (Vec<Vec<[f64; 2]>>, bool) {
             for p in contours.iter_mut().flatten() {
                 *p = warp_point(w, b, *p);
             }
+            for (_, _, carets) in &mut lines_out {
+                for (_, c) in carets.iter_mut() {
+                    *c = [warp_point(w, b, c[0]), warp_point(w, b, c[1])];
+                }
+            }
         }
     }
     if t.transform != identity() {
-        for p in contours.iter_mut().flatten() {
+        let map = |p: [f64; 2]| {
             let q = apply(&t.transform, [p[0] as f32, p[1] as f32]);
-            *p = [f64::from(q[0]), f64::from(q[1])];
+            [f64::from(q[0]), f64::from(q[1])]
+        };
+        for p in contours.iter_mut().flatten() {
+            *p = map(*p);
+        }
+        for (_, _, carets) in &mut lines_out {
+            for (_, c) in carets.iter_mut() {
+                *c = [map(c[0]), map(c[1])];
+            }
         }
     }
-    (contours, missing)
+    Built {
+        contours,
+        missing,
+        lines: lines_out,
+    }
 }
 
 /// draws a text layer into straight colour. colours go through `to_doc`.
@@ -657,5 +944,94 @@ mod tests {
         t.features.insert("bad tag".into(), 1);
         let d = draw(&t, Depth::U8, big(), &|c| c);
         assert!(ink(&d.pixels) > 0.0);
+    }
+
+    #[test]
+    fn layout_gives_a_caret_for_every_position() {
+        if !have_fonts() {
+            return;
+        }
+        let t = TextLayer::point("Hi there\nok", 10.0, 50.0, 30.0);
+        let l = layout(&t);
+        assert_eq!(l.lines.len(), 2);
+        let (a, b) = (&l.lines[0], &l.lines[1]);
+        assert_eq!((a.start, a.end), (0, 8));
+        assert_eq!((b.start, b.end), (9, 11));
+        assert_eq!(a.carets.len(), 9);
+        assert_eq!(b.carets.len(), 3);
+        // carets move right along the line and start at the baseline point
+        assert!((a.carets[0][0] - 10.0).abs() < 0.5);
+        assert!(a.carets.windows(2).all(|w| w[1][0] >= w[0][0]));
+        // the caret spans from below the baseline to above it, and the second line is lower
+        assert!(a.carets[0][1] > 50.0 && a.carets[0][3] < 50.0);
+        assert!(b.carets[0][1] > a.carets[0][1] + 20.0);
+        // an empty layer still has somewhere to put the caret
+        let e = layout(&TextLayer::point("", 5.0, 5.0, 20.0));
+        assert_eq!(e.lines.len(), 1);
+        assert_eq!(e.lines[0].carets.len(), 1);
+    }
+
+    #[test]
+    fn layout_follows_wrapping_utf16_and_paths() {
+        if !have_fonts() {
+            return;
+        }
+        let mut t = TextLayer::point("one two three four", 0.0, 0.0, 20.0);
+        t.frame = TextFrame::Box {
+            x: 0.0,
+            y: 0.0,
+            w: 70.0,
+            h: 400.0,
+        };
+        let l = layout(&t);
+        assert!(l.lines.len() > 1);
+        // wrapped lines meet: one ends where the next starts, and they cover the text
+        for w in l.lines.windows(2) {
+            assert_eq!(w[0].end, w[1].start);
+        }
+        assert_eq!(l.lines.last().map(|x| x.end), Some(18));
+        // an emoji is two utf-16 units and gets two carets that stand together
+        let u = layout(&TextLayer::point("a\u{1F600}b", 0.0, 40.0, 20.0));
+        assert_eq!(u.lines[0].end, 4);
+        assert_eq!(u.lines[0].carets[1], u.lines[0].carets[2]);
+        let mut p = TextLayer::point("round", 0.0, 0.0, 20.0);
+        p.frame = TextFrame::Path {
+            path: crate::vector::Geometry::Ellipse {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 200.0,
+            }
+            .to_path(),
+            offset: 0.0,
+        };
+        let pl = layout(&p);
+        assert_eq!(pl.lines.len(), 1);
+        assert_eq!(pl.lines[0].carets.len(), 6);
+    }
+
+    #[test]
+    fn indents_and_paragraph_spacing_move_lines() {
+        if !have_fonts() {
+            return;
+        }
+        let mut t = TextLayer::point("first\nsecond", 0.0, 40.0, 20.0);
+        let plain = layout(&t);
+        t.paragraph = Paragraph {
+            indent_left: 15.0,
+            indent_first: 10.0,
+            space_before: 12.0,
+            ..Default::default()
+        };
+        let moved = layout(&t);
+        let x = |l: &TextLayout, i: usize| l.lines[i].carets[0][0];
+        let y = |l: &TextLayout, i: usize| l.lines[i].carets[0][1];
+        assert!((x(&moved, 0) - x(&plain, 0) - 25.0).abs() < 0.5);
+        assert!((x(&moved, 1) - x(&plain, 1) - 25.0).abs() < 0.5);
+        assert!((y(&moved, 1) - y(&plain, 1) - 12.0).abs() < 0.5);
+        assert!((y(&moved, 0) - y(&plain, 0)).abs() < 0.01);
+        // the drawing moves with the carets
+        let d = draw(&t, Depth::U8, big(), &|c| c);
+        assert!(d.bounds.x >= 24, "{:?}", d.bounds);
     }
 }

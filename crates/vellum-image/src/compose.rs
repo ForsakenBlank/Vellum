@@ -56,6 +56,19 @@ pub struct Preview {
     pub mesh: Option<(LayerId, Arc<crate::warp::Mesh>)>,
     /// a filter dialog open on a layer: the filter drawn on top of it until it is applied
     pub filter: Option<FilterPreview>,
+    /// text being typed with the type tool
+    pub text: Option<TextPreview>,
+}
+
+/// text being typed: drawn in place of a text layer's pixels, or as a new layer just
+/// above another, until the type tool commits it
+#[derive(Clone)]
+pub struct TextPreview {
+    /// the text layer being edited, or none for new text
+    pub layer: Option<LayerId>,
+    /// new text sits above this layer, or on top of everything when it is none
+    pub above: Option<LayerId>,
+    pub pixels: Raster,
 }
 
 /// a filter shown on a layer before it is applied
@@ -178,6 +191,8 @@ struct Builder<'a> {
     /// the selection, which floats the pixels a transform moves
     selection: Option<&'a Raster>,
     doc: &'a ImageDocument,
+    /// new text from the type tool has been put into the graph
+    text_placed: bool,
 }
 
 impl Builder<'_> {
@@ -257,6 +272,10 @@ impl Builder<'_> {
             }
             Content::Smart(s) => self.smart(layer.id, s),
             Content::Text { pixels, .. } | Content::Shape { pixels, .. } => {
+                let pixels = match &self.preview.text {
+                    Some(t) if t.layer == Some(layer.id) => &t.pixels,
+                    _ => pixels,
+                };
                 if pixels.is_empty() {
                     return None;
                 }
@@ -501,9 +520,29 @@ impl Builder<'_> {
             if base.visible {
                 acc = self.layer(base, &layers[i + 1..j], acc);
             }
+            if let Some(t) = &self.preview.text
+                && t.layer.is_none()
+                && t.above
+                    .is_some_and(|a| layers[i..j].iter().any(|l| l.id == a))
+            {
+                acc = self.new_text(acc);
+            }
             i = j;
         }
         acc
+    }
+
+    /// new text from the type tool over what is below it
+    fn new_text(&mut self, backdrop: Option<NodeId>) -> Option<NodeId> {
+        let Some(t) = self.preview.text.as_ref().filter(|t| t.layer.is_none()) else {
+            return backdrop;
+        };
+        self.text_placed = true;
+        if t.pixels.is_empty() {
+            return backdrop;
+        }
+        let n = self.source(RasterSource::new(t.pixels.clone()));
+        Some(self.blend(backdrop, n, BlendMode::Normal, 1.0, 1.0, None))
     }
 
     fn layer(&mut self, base: &Layer, clips: &[Layer], backdrop: Option<NodeId>) -> Option<NodeId> {
@@ -606,6 +645,7 @@ pub fn build_raw(doc: &ImageDocument, preview: &Preview) -> (Graph, NodeId) {
         preview,
         selection: doc.selection.as_ref(),
         doc,
+        text_placed: false,
     };
     if let Some(id) = preview.show_mask
         && let Some(mask) = doc.layer(id).and_then(|l| l.mask.as_ref())
@@ -619,6 +659,9 @@ pub fn build_raw(doc: &ImageDocument, preview: &Preview) -> (Graph, NodeId) {
         return (b.g, top);
     }
     let mut top = b.stack(&doc.layers, None);
+    if !b.text_placed {
+        top = b.new_text(top);
+    }
     if doc.quick_mask {
         let selection = b
             .replaced(&Part::Selection)

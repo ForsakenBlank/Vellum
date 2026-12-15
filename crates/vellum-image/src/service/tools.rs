@@ -335,6 +335,11 @@ impl ImageService {
             .collect()
     }
 
+    /// where the type tool's caret can stand in some text, which need not be in a document
+    pub fn text_layout(&self, text: &crate::text::TextLayer) -> crate::text::TextLayout {
+        crate::text::layout(text)
+    }
+
     /// the google fonts catalogue, cached for a week
     pub fn google_fonts(&self) -> Result<Vec<fonts::GoogleFont>, String> {
         let cache = self

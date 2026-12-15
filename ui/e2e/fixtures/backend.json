@@ -511,6 +511,24 @@
       "title": "Paste layer style"
     },
     {
+      "category": "Type",
+      "description": "Show the font, size, spacing, alignment and OpenType settings for text.",
+      "kind": "image.text.character",
+      "title": "Character and paragraph"
+    },
+    {
+      "category": "Type",
+      "description": "List the fonts this picture uses that are not installed, and download or replace them.",
+      "kind": "image.text.missing_fonts",
+      "title": "Missing fonts"
+    },
+    {
+      "category": "Type",
+      "description": "Bend a text layer into an arc, flag, wave and more. It stays editable.",
+      "kind": "image.text.warp",
+      "title": "Warp text"
+    },
+    {
       "category": "Image tools",
       "description": "Drag to make an artboard.",
       "kind": "image.tool.artboard",

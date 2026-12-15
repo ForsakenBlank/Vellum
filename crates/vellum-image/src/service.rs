@@ -80,6 +80,19 @@ pub struct PreviewRequest {
     pub transform: Option<TransformRequest>,
     /// a filter dialog's live preview
     pub filter: Option<compose::FilterPreview>,
+    /// text being typed with the type tool
+    pub text: Option<TypePreview>,
+}
+
+/// text the type tool is typing, drawn in place of the layer it edits (or as a new layer
+/// above the active one) until it is committed with `image.text.add` or `image.text.set`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TypePreview {
+    /// the text layer being edited, or none for new text
+    pub layer: Option<LayerId>,
+    pub text: crate::text::TextLayer,
 }
 
 /// a free transform the window is showing or committing
@@ -641,6 +654,22 @@ impl ImageService {
             let plan = self.read(id, |d| transform::plan(d, t.target)).ok()?.ok()?;
             Some(compose::TransformPreview { spec: t.spec, plan })
         });
+        let text = request.text.and_then(|t| {
+            self.read(id, |d| {
+                let drawn = crate::text::draw(
+                    &t.text,
+                    d.depth,
+                    crate::vector_ops::text_clip(d.canvas()),
+                    &crate::vector_ops::to_doc(d),
+                );
+                compose::TextPreview {
+                    layer: t.layer,
+                    above: d.active,
+                    pixels: drawn.pixels,
+                }
+            })
+            .ok()
+        });
         {
             let mut live = self.inner.live.lock();
             let l = live.entry(id.to_owned()).or_default();
@@ -648,6 +677,7 @@ impl ImageService {
             l.preview.show_mask = request.show_mask;
             l.preview.transform = transform;
             l.preview.filter = request.filter;
+            l.preview.text = text;
         }
         self.refresh(id);
     }
@@ -1065,6 +1095,41 @@ mod tests {
             },
         );
         service.set_preview(&id, PreviewRequest::default());
+
+        // text being typed shows without touching the document, new or replacing a layer
+        let layers_before = service.read(&id, |d| d.layers.len()).unwrap();
+        service.set_preview(
+            &id,
+            PreviewRequest {
+                text: Some(TypePreview {
+                    layer: None,
+                    text: crate::text::TextLayer::point("Typing", 4.0, 30.0, 24.0),
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            service.read(&id, |d| d.layers.len()).unwrap(),
+            layers_before
+        );
+        let shown = service.preview(&id);
+        let typed = shown
+            .text
+            .as_ref()
+            .expect("the typed text is part of the preview");
+        assert_eq!(typed.above, Some(layer));
+        let (graph, _) = service.read(&id, |d| compose::build(d, &shown)).unwrap();
+        let (plain, _) = service
+            .read(&id, |d| compose::build(d, &Default::default()))
+            .unwrap();
+        let have_fonts = crate::fonts::resolve(&Default::default()).is_some();
+        if have_fonts {
+            assert!(graph.len() > plain.len(), "the new text adds to the graph");
+            let layout = service.text_layout(&crate::text::TextLayer::point("ab", 0.0, 20.0, 20.0));
+            assert_eq!(layout.lines.len(), 1);
+        }
+        service.set_preview(&id, PreviewRequest::default());
+        assert!(service.preview(&id).text.is_none());
 
         // liquify is one undo step
         service.warp_begin(&id, None, None).unwrap();

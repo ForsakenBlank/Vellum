@@ -28,7 +28,7 @@ pub fn to_doc(doc: &ImageDocument) -> impl Fn([f32; 4]) -> [f32; 4] + use<> {
 }
 
 /// the area text may draw into: the canvas and a canvas's worth around it
-fn text_clip(canvas: IRect) -> IRect {
+pub(crate) fn text_clip(canvas: IRect) -> IRect {
     canvas.expand(canvas.w.max(canvas.h) as i32)
 }
 

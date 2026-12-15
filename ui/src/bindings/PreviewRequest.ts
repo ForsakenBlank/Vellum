@@ -2,6 +2,7 @@
 import type { FilterPreview } from "./FilterPreview";
 import type { LayerId } from "./LayerId";
 import type { TransformRequest } from "./TransformRequest";
+import type { TypePreview } from "./TypePreview";
 
 /**
  * what a tool shows while it is in use
@@ -22,4 +23,8 @@ transform: TransformRequest | null,
 /**
  * a filter dialog's live preview
  */
-filter: FilterPreview | null, };
+filter: FilterPreview | null, 
+/**
+ * text being typed with the type tool
+ */
+text: TypePreview | null, };

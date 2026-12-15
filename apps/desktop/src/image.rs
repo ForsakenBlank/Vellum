@@ -358,6 +358,15 @@ pub async fn image_missing_fonts(
     off_main(&state, move |images| images.missing_fonts(&document)).await
 }
 
+/// where the type tool's caret can stand in some text
+#[tauri::command]
+pub async fn image_text_layout(
+    state: State<'_, AppState>,
+    text: vellum_image::text::TextLayer,
+) -> IpcResult<vellum_image::text::TextLayout> {
+    off_main(&state, move |images| Ok(images.text_layout(&text))).await
+}
+
 /// smart objects whose linked file has gone missing
 #[tauri::command]
 pub async fn image_missing_links(
