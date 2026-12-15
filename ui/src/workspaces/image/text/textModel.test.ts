@@ -119,4 +119,39 @@ describe("text on a path", () => {
     expect(hit?.offset).toBeCloseTo(60);
     expect(pathAt(state, [60, 70], 6)).toBeNull();
   });
+
+  it("picks up the pen's work path and live shapes", () => {
+    const shapeLayer = {
+      visible: true,
+      name: "Ellipse 1",
+      children: [],
+      vectorMask: null,
+      shape: {
+        items: [{ geometry: { type: "ellipse", x: 0, y: 200, w: 100, h: 100 }, op: "combine" }],
+        fill: null,
+        stroke: null,
+      },
+    };
+    const state = {
+      layers: [shapeLayer],
+      paths: [
+        {
+          id: 4,
+          name: "Work Path",
+          work: true,
+          path: {
+            subpaths: [
+              line([
+                [0, 100],
+                [200, 100],
+              ]),
+            ],
+          },
+        },
+      ],
+    } as unknown as ImageState;
+    expect(pathAt(state, [30, 102], 6)?.offset).toBeCloseTo(30);
+    // the ellipse's first anchor is at its top, so a click there is at the start
+    expect(pathAt(state, [50, 201], 6)?.offset).toBeCloseTo(0, 0);
+  });
 });

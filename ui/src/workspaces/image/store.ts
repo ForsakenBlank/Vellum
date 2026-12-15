@@ -4,7 +4,10 @@ import type { BrushSettings } from "../../bindings/BrushSettings";
 import type { Combine } from "../../bindings/Combine";
 import type { FillSettings } from "../../bindings/FillSettings";
 import type { GradientKind } from "../../bindings/GradientKind";
+import type { PathOp } from "../../bindings/PathOp";
+import type { StrokeAlign } from "../../bindings/StrokeAlign";
 import { type TypeStyle, defaultTypeStyle } from "./text/textModel";
+import type { ShapeKind } from "./vector/shapeGeometry";
 
 // the image editor's tools and their options. this is per window and only a convenience,
 // like the palette's recent commands, so it is remembered in local storage rather than
@@ -25,6 +28,9 @@ export type ToolId =
   | "tone"
   | "blur"
   | "text"
+  | "shape"
+  | "pen"
+  | "pathSelect"
   | "hand"
   | "zoom";
 
@@ -43,6 +49,54 @@ export type PatchMode = "source" | "destination";
 export type MoveMode = "move" | "extend";
 
 export type Rgb = [number, number, number];
+export type Rgba = [number, number, number, number];
+
+export type DashStyle = "solid" | "dashed" | "dotted";
+/** a shape tool draws a shape layer, or adds to the current path */
+export type ShapeMode = "shape" | "path";
+export type PenKind = "pen" | "curvature";
+export type PathSelectKind = "path" | "direct";
+
+/** what the shape tools draw, and how new shapes are filled and stroked */
+export interface ShapeOptions {
+  kind: ShapeKind;
+  mode: ShapeMode;
+  fill: Rgba | null;
+  stroke: Rgba | null;
+  strokeWidth: number;
+  dash: DashStyle;
+  align: StrokeAlign;
+  /** how a new shape meets the current shape layer: "new" makes a layer of its own */
+  op: "new" | PathOp;
+  radius: number;
+  sides: number;
+  star: boolean;
+  /** the star's inner radius as a share of the outer, 0.05 to 0.95 */
+  inset: number;
+  weight: number;
+  arrowStart: boolean;
+  arrowEnd: boolean;
+  custom: string;
+}
+
+export const defaultShape: ShapeOptions = {
+  kind: "rect",
+  mode: "shape",
+  fill: [0.2, 0.45, 0.9, 1],
+  stroke: null,
+  strokeWidth: 4,
+  dash: "solid",
+  align: "center",
+  op: "new",
+  radius: 0,
+  sides: 5,
+  star: false,
+  inset: 0.5,
+  weight: 4,
+  arrowStart: false,
+  arrowEnd: false,
+  custom: "Heart",
+};
 
 export interface ToolState {
   tool: ToolId;
@@ -90,6 +144,12 @@ export interface ToolState {
   background: Rgb;
   /** what new text starts with */
   typeStyle: TypeStyle;
+  shape: ShapeOptions;
+  penKind: PenKind;
+  /** the pen's new anchors join on the curve where the pointer passes, and clicking an
+   * anchor deletes it, like photoshop's auto add and delete */
+  autoAddDelete: boolean;
+  pathSelect: PathSelectKind;
 }
 
 export const defaultBrush: BrushSettings = {
@@ -183,6 +243,10 @@ export const defaultTools: ToolState = {
   foreground: [0, 0, 0],
   background: [1, 1, 1],
   typeStyle: defaultTypeStyle,
+  shape: defaultShape,
+  penKind: "pen",
+  autoAddDelete: true,
+  pathSelect: "path",
 };
 
 const KEY = "vellum.imageTools";
@@ -203,6 +267,7 @@ function load(): ToolState {
           retouch: { ...defaultTools.retouchBrush.retouch, ...saved.retouchBrush?.retouch },
         },
         bucket: { ...defaultTools.bucket, ...saved.bucket },
+        shape: { ...defaultTools.shape, ...saved.shape },
         typeStyle: {
           ...defaultTools.typeStyle,
           ...saved.typeStyle,

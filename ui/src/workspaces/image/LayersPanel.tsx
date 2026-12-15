@@ -35,6 +35,9 @@ import { type LayerRow, type Thumb, findLayer, layerRows, thumbKey } from "./geo
 import { BLEND_MODES, LABELS } from "./labels";
 import { SmartFilterRows } from "./smart/SmartFilterRows";
 import { filterMaskKey, smartKind } from "./smart/smartObjects";
+import { useImageTools } from "./store";
+import { useVector } from "./vector/pathTarget";
+import { PathThumb } from "./vector/PathsPanel";
 
 interface Props {
   doc: string;
@@ -413,6 +416,40 @@ export function LayersPanel({
                         </button>
                       </Tooltip>
                     )}
+                    {l.vectorMask && (
+                      <Tooltip text="Vector mask. Click to edit it with the pen and direct selection, Shift click to turn it off.">
+                        <button
+                          type="button"
+                          aria-label={`${l.name} vector mask`}
+                          onClick={(e) => {
+                            const v = l.vectorMask;
+                            if (!v) return;
+                            if (e.shiftKey) {
+                              command("image.vector_mask.set", {
+                                id: l.id,
+                                mask: { ...v, enabled: !v.enabled },
+                              });
+                              return;
+                            }
+                            select(l.id, "pixels");
+                            useVector.getState().pick(doc, { kind: "mask", layer: l.id });
+                            const tools = useImageTools.getState();
+                            if (tools.tool !== "pen" && tools.tool !== "pathSelect") {
+                              tools.set({ tool: "pathSelect", pathSelect: "direct" });
+                            }
+                          }}
+                          className={l.vectorMask.enabled ? "" : "opacity-40"}
+                        >
+                          <PathThumb
+                            path={l.vectorMask.path}
+                            width={state.width}
+                            height={state.height}
+                            label={`${l.name} vector mask preview`}
+                            size={32}
+                          />
+                        </button>
+                      </Tooltip>
+                    )}
                     {renaming === l.id ? (
                       <input
                         autoFocus
@@ -466,7 +503,7 @@ export function LayersPanel({
                     )}
                   </div>
                 </ContextMenu.Trigger>
-                <LayerMenu layer={l} missing={missing} smart={smart} />
+                <LayerMenu layer={l} missing={missing} smart={smart} command={command} />
               </ContextMenu.Root>
               {l.smart && (
                 <SmartFilterRows
@@ -613,11 +650,14 @@ function LayerMenu({
   layer,
   missing,
   smart,
+  command,
 }: {
   layer: LayerState;
   missing: ReadonlySet<number>;
   smart: SmartActions;
+  command: (kind: string, params?: unknown) => void;
 }) {
+  const vector = layer.vectorMask;
   const object = layer.smart;
   const plain = !layer.group && !layer.adjustment && !layer.fillLayer;
   const item = (label: string, run: () => void, disabled = false) => (
@@ -674,6 +714,26 @@ function LayerMenu({
               item("Rasterize layer", () => {
                 smart.rasterize(layer.id);
               })}
+          </>
+        )}
+        {vector && (
+          <>
+            <ContextMenu.Separator className={menuSeparator} />
+            {item(vector.enabled ? "Turn off vector mask" : "Turn on vector mask", () => {
+              command("image.vector_mask.set", {
+                id: layer.id,
+                mask: { ...vector, enabled: !vector.enabled },
+              });
+            })}
+            {item("Invert vector mask", () => {
+              command("image.vector_mask.set", {
+                id: layer.id,
+                mask: { ...vector, invert: !vector.invert },
+              });
+            })}
+            {item("Delete vector mask", () => {
+              command("image.vector_mask.set", { id: layer.id, mask: null });
+            })}
           </>
         )}
       </ContextMenu.Content>

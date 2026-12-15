@@ -31,6 +31,15 @@ import {
   Spline,
   VenetianMask,
   Type,
+  Hexagon,
+  Star,
+  Slash,
+  Heart,
+  RectangleHorizontal,
+  PenTool,
+  PenLine,
+  MousePointer2,
+  MousePointer,
   type LucideIcon,
 } from "lucide-react";
 
@@ -65,6 +74,14 @@ const BLUR_ICONS: Record<BlurKind, LucideIcon> = {
   blur: Droplet,
   sharpen: Triangle,
   smudge: Fingerprint,
+};
+
+const SHAPE_ICONS: Record<ToolState["shape"]["kind"], LucideIcon> = {
+  rect: RectangleHorizontal,
+  ellipse: Circle,
+  polygon: Hexagon,
+  line: Slash,
+  custom: Heart,
 };
 
 const entries: Entry[] = [
@@ -142,6 +159,24 @@ const entries: Entry[] = [
     command: "image.tool.text",
     label: "Type: click for a line, drag for a paragraph box, click a path to type along it",
     icon: () => Type,
+  },
+  {
+    tool: "pathSelect",
+    command: "image.tool.path_select",
+    label: "Path selection and direct selection: move paths, anchors and handles. Shift A switches",
+    icon: (t) => (t.pathSelect === "direct" ? MousePointer : MousePointer2),
+  },
+  {
+    tool: "pen",
+    command: "image.tool.pen",
+    label: "Pen and curvature pen: click for corners, drag for curves. Shift P switches",
+    icon: (t) => (t.penKind === "curvature" ? PenLine : PenTool),
+  },
+  {
+    tool: "shape",
+    command: "image.tool.shape",
+    label: "Shapes: rectangle, ellipse, polygon and star, line and custom shapes. Shift U switches",
+    icon: (t) => (t.shape.kind === "polygon" && t.shape.star ? Star : SHAPE_ICONS[t.shape.kind]),
   },
   {
     tool: "hand",

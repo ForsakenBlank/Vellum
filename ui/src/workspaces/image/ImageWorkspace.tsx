@@ -50,6 +50,9 @@ import { TextInput } from "./text/TextInput";
 import { beginText, commitText, useTextSession } from "./text/textSession";
 import { WarpTextPanel } from "./text/WarpTextPanel";
 import { drawAnts, latest, makeTool } from "./tools";
+import { makeSelection, makeVectorMask } from "./vector/pathActions";
+import { syncVector, useVector } from "./vector/pathTarget";
+import { PathsPanel } from "./vector/PathsPanel";
 import { useViewCamera } from "./viewCamera";
 import type { Snap } from "./transformMath";
 import {
@@ -132,7 +135,14 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    // the path tools drop an edit the document now shows, and a path that is gone
+    if (state && !state.loading) syncVector(id, state);
+  }, [id, state]);
+  // the path tools work on one picture at a time
+  useEffect(() => {
+    const v = useVector.getState();
+    if (v.doc !== id) v.pick(id, null);
+  }, [id]);
 
   // marching ants, refetched when the selection or the zoom level changes
   const selectionKey = state?.selectionBounds
@@ -370,6 +380,40 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       "image.tool.text": () => {
         set({ tool: "text" });
+      },
+      "image.tool.shape": () => {
+        set({ tool: "shape" });
+      },
+      "image.tool.shape_cycle": () => {
+        // rectangle, ellipse, polygon, line and custom shape, like photoshop's shift u
+        const shape = t().shape;
+        const kind = cycle(["rect", "ellipse", "polygon", "line", "custom"] as const, shape.kind);
+        set({ tool: "shape", shape: { ...shape, kind } });
+      },
+      "image.tool.pen": () => {
+        set({ tool: "pen" });
+      },
+      "image.tool.pen_cycle": () => {
+        set({ tool: "pen", penKind: cycle(["pen", "curvature"] as const, t().penKind) });
+      },
+      "image.tool.path_select": () => {
+        set({ tool: "pathSelect" });
+      },
+      "image.tool.path_select_cycle": () => {
+        set({ tool: "pathSelect", pathSelect: cycle(["path", "direct"] as const, t().pathSelect) });
+      },
+      "image.paths": () => {
+        const panel = document.getElementById("paths-panel");
+        panel?.scrollIntoView({ block: "nearest" });
+        panel?.querySelector<HTMLElement>("button")?.focus();
+      },
+      "image.path.make_selection": () => {
+        const s = stateRef.current;
+        if (s) makeSelection(id, s, "replace", fail);
+      },
+      "image.layer.add_vector_mask": () => {
+        const s = stateRef.current;
+        if (s) makeVectorMask(id, s, fail);
       },
       "image.font_browser": () => {
         setGallery(null);
@@ -1039,6 +1083,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
               missing={missing}
               smart={smartActions}
             />
+            <PathsPanel doc={id} state={state} fail={fail} />
             <ChannelsPanel doc={id} state={state} fail={fail} />
           </aside>
         )}

@@ -4,6 +4,7 @@ import type { SubPath } from "../../../bindings/SubPath";
 import type { TextLayer } from "../../../bindings/TextLayer";
 import type { VectorPath } from "../../../bindings/VectorPath";
 import type { WarpStyle } from "../../../bindings/WarpStyle";
+import { geometryPath } from "../vector/shapeGeometry";
 
 // what the type tool makes and edits: new text from the tool's settings, the names of
 // opentype features, and finding a path under the pointer for text on a path
@@ -246,14 +247,15 @@ export function nearestOnLine(pts: readonly Pt[], p: Pt): { dist: number; along:
 
 /** every path the type tool can put text on: saved paths and shape layers drawn as paths */
 export function typePaths(state: ImageState): { name: string; path: VectorPath }[] {
+  // saved paths and the work path the pen draws, then every shape, drawn or live
   const out = state.paths.map((p) => ({ name: p.name, path: p.path }));
   const walk = (list: LayerState[]) => {
     for (const l of list) {
       if (l.visible && l.shape) {
-        for (const item of l.shape.items) {
-          if (item.geometry.type === "path") out.push({ name: l.name, path: item.geometry.path });
-        }
+        for (const item of l.shape.items)
+          out.push({ name: l.name, path: geometryPath(item.geometry) });
       }
+      if (l.visible && l.vectorMask) out.push({ name: l.name, path: l.vectorMask.path });
       walk(l.children);
     }
   };

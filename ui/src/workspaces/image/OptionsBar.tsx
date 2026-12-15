@@ -9,6 +9,7 @@ import { useSessions } from "./session";
 import { type ToolState, useImageTools } from "./store";
 import { TypeOptions } from "./text/TypeOptions";
 import { CropOptions, TransformOptions } from "./TransformOptions";
+import { PenOptionsBar, SelectOptionsBar, ShapeOptionsBar } from "./vector/VectorOptions";
 
 // the bar along the top of the canvas with the current tool's options, like photoshop's
 
@@ -512,6 +513,15 @@ export function OptionsBar({
       break;
     case "text":
       body = <TypeOptions doc={doc} state={state} fail={fail} />;
+      break;
+    case "shape":
+      body = <ShapeOptionsBar doc={doc} state={state} fail={fail} />;
+      break;
+    case "pen":
+      body = <PenOptionsBar doc={doc} state={state} fail={fail} />;
+      break;
+    case "pathSelect":
+      body = <SelectOptionsBar doc={doc} state={state} fail={fail} />;
       break;
     case "move":
       body = (
