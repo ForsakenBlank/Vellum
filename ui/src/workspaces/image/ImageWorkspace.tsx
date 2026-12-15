@@ -45,6 +45,9 @@ import { OptionsBar } from "./OptionsBar";
 import { HEAL_KINDS, TONE_KINDS } from "./retouch/retouchModel";
 import { useAids, useSessions } from "./session";
 import { ChannelsPanel, ColorPanel } from "./SidePanels";
+import { ExportArtboardsDialog, ExportLayersDialog } from "./output/OutputDialogs";
+import { saveAsPhotoshop } from "./output/outputActions";
+import { SaveForWebDialog } from "./output/SaveForWebDialog";
 import { CanvasSizeDialog, ExportDialog, GridDialog, ImageSizeDialog } from "./sizeDialogs";
 import { brushOf, useImageTools } from "./store";
 import { Toolbox } from "./Toolbox";
@@ -71,7 +74,7 @@ import {
 } from "./transformTool";
 
 type Pt = [number, number];
-type Dialogs = "canvas" | "image" | "export" | "grid" | null;
+type Dialogs = "canvas" | "image" | "export" | "web" | "layers" | "artboards" | "grid" | null;
 
 /** true if any text layer could not find its font when it was last drawn */
 function anyMissingFont(layers: ImageState["layers"]): boolean {
@@ -540,6 +543,18 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       "image.export": () => {
         setDialog("export");
       },
+      "image.save_for_web": () => {
+        setDialog("web");
+      },
+      "image.export_layers": () => {
+        setDialog("layers");
+      },
+      "image.export_artboards": () => {
+        setDialog("artboards");
+      },
+      "image.save_psd": () => {
+        saveAsPhotoshop(id, doc.title).catch(fail);
+      },
       "image.view.rulers": () => {
         aid().toggle("rulers");
       },
@@ -825,7 +840,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         relink(id, layer.id).catch(fail);
       },
     });
-  }, [run, view, id, fail, openStyle]);
+  }, [run, view, id, fail, openStyle, doc.title]);
 
   // the layers panel's style actions, on whichever layer was asked about
   const styleActions = useMemo<StyleActions>(
@@ -1257,6 +1272,28 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         title={doc.title}
         state={state}
         open={dialog === "export"}
+        onClose={closeDialog}
+        fail={fail}
+      />
+      <SaveForWebDialog
+        doc={id}
+        title={doc.title}
+        state={state}
+        open={dialog === "web"}
+        onClose={closeDialog}
+        fail={fail}
+      />
+      <ExportLayersDialog
+        doc={id}
+        state={state}
+        open={dialog === "layers"}
+        onClose={closeDialog}
+        fail={fail}
+      />
+      <ExportArtboardsDialog
+        doc={id}
+        state={state}
+        open={dialog === "artboards"}
         onClose={closeDialog}
         fail={fail}
       />

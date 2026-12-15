@@ -580,6 +580,42 @@ impl ImageService {
         ))
     }
 
+    /// writes the file save for web showed, as a job
+    pub fn save_web(
+        &self,
+        id: &str,
+        path: &Path,
+        options: outputs::WebOptions,
+    ) -> Result<JobId, String> {
+        let doc = self.read(id, ImageDocument::clone)?;
+        if doc.loading.is_some() {
+            return Err("The picture is still opening.".into());
+        }
+        let me = self.clone();
+        let ext = options.format.extension();
+        let path = if path.extension().is_some_and(|e| {
+            e.eq_ignore_ascii_case(ext) || (ext == "jpg" && e.eq_ignore_ascii_case("jpeg"))
+        }) {
+            path.to_path_buf()
+        } else {
+            path.with_extension(ext)
+        };
+        let name = vellum_core::files::display_name(&path);
+        Ok(self.app().jobs.submit(
+            JobSpec::cpu(format!("Save {name} for the web"))
+                .owned_by(id.to_owned())
+                .about(path.display().to_string()),
+            move |ctx: &vellum_core::jobs::JobContext| {
+                let margin = me.app().settings.get().export.safety_margin_percent;
+                let result = job_env(&me.inner.media, |env| {
+                    outputs::save_web(&doc, &path, &options, env, margin, ctx)
+                })
+                .map_err(JobError::failed)?;
+                Ok(serde_json::to_value(&result).unwrap_or_default())
+            },
+        ))
+    }
+
     /// save for web: the encoded result next to the original, with its size
     pub fn web_preview(
         &self,

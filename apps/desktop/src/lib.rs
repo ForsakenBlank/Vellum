@@ -130,6 +130,8 @@ pub fn run() {
             image::image_export_layers,
             image::image_export_artboards,
             image::image_web_preview,
+            image::image_web_frame,
+            image::image_save_web,
             tools::run_quick_tool,
             tools::size_plan,
             tools::anim_estimate,

@@ -443,6 +443,36 @@ pub fn image_export_artboards(
         .map_err(IpcError::Invalid)
 }
 
+/// writes the file save for web showed, with the same settings, as a job
+#[tauri::command]
+pub fn image_save_web(
+    state: State<'_, AppState>,
+    document: String,
+    path: PathBuf,
+    options: WebOptions,
+) -> IpcResult<JobId> {
+    state
+        .images
+        .save_web(&document, &path, options)
+        .map_err(IpcError::Invalid)
+}
+
+/// save for web as one binary blob (see `WebPreview::pack`), for pictures too big to send
+/// as json
+#[tauri::command]
+pub async fn image_web_frame(
+    state: State<'_, AppState>,
+    document: String,
+    options: WebOptions,
+    view: IRect,
+) -> IpcResult<tauri::ipc::Response> {
+    let preview = off_main(&state, move |images| {
+        images.web_preview(&document, &options, view)
+    })
+    .await?;
+    Ok(tauri::ipc::Response::new(preview.pack()))
+}
+
 /// save for web: the encoded result and the original over the part on view
 #[tauri::command]
 pub async fn image_web_preview(

@@ -2,62 +2,21 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { Link2, Link2Off } from "lucide-react";
 import { useState } from "react";
 
-import type { ExportFormat } from "../../bindings/ExportFormat";
-import type { ExportOptions } from "../../bindings/ExportOptions";
 import type { ImageState } from "../../bindings/ImageState";
 import type { Interpolation } from "../../bindings/Interpolation";
-import type { SizeUnit } from "../../bindings/SizeUnit";
 import { Button, IconButton } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Tooltip } from "../../components/Tooltip";
 import { ipc } from "../../lib/ipc";
-import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { type ViewAids, useAids } from "./session";
 import { keepRatio } from "./geometry";
 import { useImageTools } from "./store";
+import { Num, Row } from "./output/formControls";
+import { ExportFields } from "./output/exportFields";
+import { EXT, finalOptions, rememberExport, useExportDraft } from "./output/exportSettings";
 
 // canvas size, image size, export and grid settings
-
-const field = "h-(--row) rounded-md border border-line bg-raised px-2 text-right tabular-nums";
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex items-center justify-between gap-3 text-sm">
-      {label}
-      <span className="flex items-center gap-1.5">{children}</span>
-    </label>
-  );
-}
-
-function Num({
-  value,
-  onChange,
-  min = 1,
-  max = 300000,
-  label,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-  min?: number;
-  max?: number;
-  label: string;
-}) {
-  return (
-    <input
-      type="number"
-      aria-label={label}
-      min={min}
-      max={max}
-      value={Number.isFinite(value) ? Number(value.toFixed(2)) : 0}
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v)) onChange(v);
-      }}
-      className={`${field} w-24`}
-    />
-  );
-}
 
 /** where the picture stays when the canvas grows or shrinks, as fractions */
 const ANCHORS: [number, number][] = [
@@ -373,34 +332,6 @@ export function ImageSizeDialog({
   );
 }
 
-const FORMATS: [ExportFormat, string, string][] = [
-  ["png", "PNG", "Lossless, keeps see through pixels. 16 bit pictures stay 16 bit."],
-  ["jpeg", "JPEG", "Small photos that open anywhere. No see through pixels."],
-  ["webp", "WebP", "Smaller than JPEG, keeps see through pixels."],
-  ["avif", "AVIF", "The smallest, for the web. Saved in sRGB."],
-];
-
-const EXT: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", webp: "webp", avif: "avif" };
-
-const EXPORT_KEY = "vellum.imageExport";
-
-function lastExport(): ExportOptions {
-  const base: ExportOptions = {
-    format: "png",
-    quality: 90,
-    target: null,
-    background: [1, 1, 1],
-    embedProfile: true,
-  };
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(EXPORT_KEY) ?? "null");
-    if (raw && typeof raw === "object") return { ...base, ...(raw as Partial<ExportOptions>) };
-  } catch {
-    // only a convenience
-  }
-  return base;
-}
-
 export function ExportDialog({
   doc,
   title,
@@ -416,24 +347,11 @@ export function ExportDialog({
   onClose: () => void;
   fail: (err: unknown) => void;
 }) {
-  const settings = useSettings((s) => s.settings?.export);
-  const [options, setOptions] = useState<ExportOptions>(lastExport);
-  const [fit, setFit] = useState(options.target !== null);
-  const [amount, setAmount] = useState(options.target?.amount ?? settings?.targetAmount ?? 10);
-  const [unit, setUnit] = useState<SizeUnit>(options.target?.unit ?? settings?.unit ?? "MB");
+  const [draft, setDraft] = useExportDraft();
   if (!open) return null;
-  const patch = (p: Partial<ExportOptions>) => {
-    setOptions((o) => ({ ...o, ...p }));
-  };
-  const lossy = options.format !== "png";
-  const flat = options.format === "jpeg" || options.format === "avif";
   const go = async () => {
-    const final: ExportOptions = { ...options, target: fit ? { amount, unit } : null };
-    try {
-      localStorage.setItem(EXPORT_KEY, JSON.stringify(final));
-    } catch {
-      // only a convenience
-    }
+    const final = finalOptions(draft);
+    rememberExport(final);
     const ext = EXT[final.format];
     const stem = title.replace(/\.[^.]+$/, "") || "Untitled";
     const path = await save({
@@ -450,7 +368,6 @@ export function ExportDialog({
       body: "The picture is being saved. It shows in the jobs panel when it is done.",
     });
   };
-  const presets = settings?.presets ?? [];
   return (
     <Dialog
       open
@@ -477,133 +394,12 @@ export function ExportDialog({
       }
     >
       <div className="flex flex-col gap-3 px-5 py-4">
-        <div role="radiogroup" aria-label="Format" className="grid grid-cols-4 gap-1">
-          {FORMATS.map(([id, name, hint]) => (
-            <Tooltip key={id} text={hint}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={options.format === id}
-                onClick={() => {
-                  patch({ format: id });
-                }}
-                className={`rounded-md border px-2 py-1.5 text-sm ${options.format === id ? "border-accent bg-accent-soft text-accent-text" : "border-line text-fg-muted hover:bg-elevated"}`}
-              >
-                {name}
-              </button>
-            </Tooltip>
-          ))}
-        </div>
-        <p className="text-xs text-fg-subtle">
-          {FORMATS.find((f) => f[0] === options.format)?.[2]}
-          {options.format === "png" && state.depth !== "u8" && !fit
-            ? " This picture will be saved at 16 bits."
-            : ""}
-        </p>
-        {lossy && !fit && (
-          <Row label="Quality">
-            <input
-              type="range"
-              min={1}
-              max={100}
-              value={options.quality}
-              aria-label="Quality"
-              onChange={(e) => {
-                patch({ quality: Number(e.target.value) });
-              }}
-              className="w-40 accent-(--accent)"
-            />
-            <span className="w-8 text-right text-xs tabular-nums">{options.quality}</span>
-          </Row>
-        )}
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={fit}
-            onChange={(e) => {
-              setFit(e.target.checked);
-            }}
-            className="accent-(--accent)"
-          />
-          Fit under a size
-        </label>
-        {fit && (
-          <div className="flex flex-col gap-2 pl-6">
-            <div className="flex items-center gap-1.5">
-              <Num label="Size" value={amount} min={0.01} onChange={setAmount} />
-              <select
-                aria-label="Size unit"
-                value={unit}
-                onChange={(e) => {
-                  setUnit(e.target.value as SizeUnit);
-                }}
-                className="h-(--row) rounded-md border border-line bg-raised px-1"
-              >
-                <option value="MB">MB</option>
-                <option value="MiB">MiB</option>
-              </select>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {presets.map((p) => (
-                <Tooltip key={p.id} text={p.note || `${String(p.amount)} ${p.unit}`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAmount(p.amount);
-                      setUnit(p.unit);
-                    }}
-                    className="rounded-md border border-line px-2 py-0.5 text-xs text-fg-muted hover:bg-elevated"
-                  >
-                    {p.label}
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-            <p className="text-2xs text-fg-subtle">
-              The best quality that fits is found first; if even a low quality is too big, the
-              picture is made smaller.
-            </p>
-          </div>
-        )}
-        {flat && (
-          <Row label="Behind see through pixels">
-            <input
-              type="color"
-              aria-label="Background colour"
-              value={`#${options.background
-                .map((v) =>
-                  Math.round(v * 255)
-                    .toString(16)
-                    .padStart(2, "0"),
-                )
-                .join("")}`}
-              onChange={(e) => {
-                const hex = e.target.value.slice(1);
-                patch({
-                  background: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [
-                    number,
-                    number,
-                    number,
-                  ],
-                });
-              }}
-              className="h-7 w-12 rounded-md border border-line bg-raised"
-            />
-          </Row>
-        )}
-        {state.profile && options.format !== "avif" && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={options.embedProfile}
-              onChange={(e) => {
-                patch({ embedProfile: e.target.checked });
-              }}
-              className="accent-(--accent)"
-            />
-            {`Keep the colour profile (${state.profile})`}
-          </label>
-        )}
+        <ExportFields
+          draft={draft}
+          onChange={setDraft}
+          depth={state.depth}
+          profile={state.profile}
+        />
       </div>
     </Dialog>
   );

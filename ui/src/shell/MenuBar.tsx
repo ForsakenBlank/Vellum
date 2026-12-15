@@ -114,6 +114,13 @@ export function MenuBar() {
         <Item kind="image.place_linked" disabled={!isImage} />
         <Separator />
         <Item kind="file.save" disabled={!doc} />
+        <Item kind="image.save_psd" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.export" disabled={!isImage} />
+        <Item kind="image.save_for_web" disabled={!isImage} />
+        <Item kind="image.export_layers" disabled={!isImage} />
+        <Item kind="image.export_artboards" disabled={!isImage} />
+        <Separator />
         <Item kind="file.close" disabled={!doc} />
       </Menu>
 
@@ -221,6 +228,12 @@ export function MenuBar() {
         <Item kind="image.smart.edit_contents" disabled={!isImage} />
         <Item kind="image.smart.update" disabled={!isImage} />
         <Item kind="image.smart.relink" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.layer_style" disabled={!isImage} />
+        <Item kind="image.style.copy" disabled={!isImage} />
+        <Item kind="image.style.paste" disabled={!isImage} />
+        <Item kind="image.style.clear" disabled={!isImage} />
+        <Item kind="image.styles" disabled={!isImage} />
         <Separator />
         <Item kind="image.layer.add_vector_mask" disabled={!isImage} />
         <Item kind="image.path.make_selection" disabled={!isImage} />

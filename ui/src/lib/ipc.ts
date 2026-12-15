@@ -19,6 +19,10 @@ import type { CommandOutcome } from "../bindings/CommandOutcome";
 import type { ConvertTarget } from "../bindings/ConvertTarget";
 import type { DocumentInfo } from "../bindings/DocumentInfo";
 import type { ExportOptions } from "../bindings/ExportOptions";
+import type { LayerExport } from "../bindings/LayerExport";
+import type { WebOptions } from "../bindings/WebOptions";
+import type { WebPreview } from "../bindings/WebPreview";
+import type { IRect } from "../bindings/IRect";
 import type { DocumentState } from "../bindings/DocumentState";
 import type { EngineStatus } from "../bindings/EngineStatus";
 import type { GifFramesView } from "../bindings/GifFramesView";
@@ -204,6 +208,20 @@ export const ipc = {
     invoke<null>("image_puppet", { document, pins, rigidity }),
   imageWarpEnd: (document: string, keep: boolean, title: string) =>
     invoke<null>("image_warp_end", { document, keep, title }),
+  // phase 6g: photoshop files, layers and artboards to files, save for web
+  imageSavePsd: (document: string, path: string) =>
+    invoke<JobId>("image_save_psd", { document, path }),
+  imageExportLayers: (document: string, folder: string, options: LayerExport) =>
+    invoke<JobId>("image_export_layers", { document, folder, options }),
+  imageExportArtboards: (document: string, folder: string, options: ExportOptions) =>
+    invoke<JobId>("image_export_artboards", { document, folder, options }),
+  imageWebPreview: (document: string, options: WebOptions, view: IRect) =>
+    invoke<WebPreview>("image_web_preview", { document, options, view }),
+  /** the same as one binary blob, which `parseWebFrame` takes apart */
+  imageWebFrame: (document: string, options: WebOptions, view: IRect) =>
+    invoke<ArrayBuffer>("image_web_frame", { document, options, view }),
+  imageSaveWeb: (document: string, path: string, options: WebOptions) =>
+    invoke<JobId>("image_save_web", { document, path, options }),
   imageTextLayout: (text: TextLayer) => invoke<TextLayout>("image_text_layout", { text }),
   imageFonts: () => invoke<FontFamily[]>("image_fonts"),
   imageFontPreviews: (families: string[], text: string, size: number) =>

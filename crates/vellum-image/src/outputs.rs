@@ -306,6 +306,8 @@ pub struct WebOptions {
     pub background: [f32; 3],
     /// fit under this size, lowering the quality first and then the size (export to x mb)
     pub target: Option<TargetSize>,
+    /// keep the colour profile in the file
+    pub embed_profile: bool,
 }
 
 impl Default for WebOptions {
@@ -316,6 +318,7 @@ impl Default for WebOptions {
             scale: 100.0,
             background: [1.0, 1.0, 1.0],
             target: None,
+            embed_profile: false,
         }
     }
 }
@@ -344,6 +347,83 @@ pub struct WebPreview {
     pub original: Vec<u8>,
 }
 
+/// the document as the web file will show it: no selection, scaled to the chosen percent
+fn web_document(doc: &ImageDocument, opts: &WebOptions) -> Result<ImageDocument, String> {
+    let mut d = doc.clone();
+    d.selection = None;
+    d.quick_mask = false;
+    let k = (opts.scale / 100.0).clamp(0.01, 1.0);
+    if (k - 1.0).abs() > 1e-4 {
+        let w = ((doc.width as f32 * k).round() as u32).max(1);
+        let h = ((doc.height as f32 * k).round() as u32).max(1);
+        crate::canvas::ImageSize {
+            width: w,
+            height: h,
+            resolution: None,
+            interpolation: Default::default(),
+        }
+        .run(&mut d)?;
+    }
+    Ok(d)
+}
+
+fn web_export_options(opts: &WebOptions) -> ExportOptions {
+    ExportOptions {
+        format: opts.format,
+        quality: opts.quality.clamp(1, 100),
+        target: opts.target,
+        background: opts.background,
+        embed_profile: opts.embed_profile,
+    }
+}
+
+/// writes the web file to `path`: what save for web showed, at the same settings
+pub fn save_web(
+    doc: &ImageDocument,
+    path: &Path,
+    opts: &WebOptions,
+    env: &Env,
+    margin: f64,
+    control: &dyn Control,
+) -> Result<vellum_export::ToolResult, String> {
+    let d = web_document(doc, opts)?;
+    export(&d, path, &web_export_options(opts), env, margin, control)
+}
+
+impl WebPreview {
+    /// the preview as one binary blob, so the window does not take millions of numbers as
+    /// json: a four byte little endian length, that many bytes of json (everything but the
+    /// pixels), then the optimised and the original pixels, `view.w * view.h * 4` bytes each
+    pub fn pack(&self) -> Vec<u8> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Meta<'a> {
+            bytes: u64,
+            millis: u64,
+            changes: &'a [String],
+            width: u32,
+            height: u32,
+            view: IRect,
+        }
+        let meta = serde_json::to_vec(&Meta {
+            bytes: self.bytes,
+            millis: self.millis,
+            changes: &self.changes,
+            width: self.width,
+            height: self.height,
+            view: self.view,
+        })
+        .unwrap_or_default();
+        let mut out =
+            Vec::with_capacity(4 + meta.len() + self.optimized.len() + self.original.len());
+        out.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+        out.extend_from_slice(&meta);
+        out.extend_from_slice(&self.optimized);
+        out.extend_from_slice(&self.original);
+        out
+    }
+}
+
 fn rgba8_of(img: &image::RgbaImage, view: IRect) -> Vec<u8> {
     let mut out = vec![0u8; view.area() as usize * 4];
     for y in 0..view.h {
@@ -370,30 +450,10 @@ pub fn web_preview(
     margin: f64,
     control: &dyn Control,
 ) -> Result<WebPreview, String> {
-    let mut d = doc.clone();
-    d.selection = None;
-    d.quick_mask = false;
-    let k = (opts.scale / 100.0).clamp(0.01, 1.0);
-    if (k - 1.0).abs() > 1e-4 {
-        let w = ((doc.width as f32 * k).round() as u32).max(1);
-        let h = ((doc.height as f32 * k).round() as u32).max(1);
-        crate::canvas::ImageSize {
-            width: w,
-            height: h,
-            resolution: None,
-            interpolation: Default::default(),
-        }
-        .run(&mut d)?;
-    }
+    let d = web_document(doc, opts)?;
     let temp = tempfile::tempdir().map_err(|err| format!("No temporary folder: {err}"))?;
     let path = temp.path().join(format!("web.{}", opts.format.extension()));
-    let options = ExportOptions {
-        format: opts.format,
-        quality: opts.quality.clamp(1, 100),
-        target: opts.target,
-        background: opts.background,
-        embed_profile: false,
-    };
+    let options = web_export_options(opts);
     let started = std::time::Instant::now();
     let saved = export(&d, &path, &options, env, margin, control)?;
     let millis = started.elapsed().as_millis() as u64;
@@ -665,5 +725,55 @@ mod tests {
         assert!(fitted.changes != free.changes, "{:?}", fitted.changes);
         // both sides keep the picture's size even when export to a size shrank the file
         assert_eq!(fitted.optimized.len(), fitted.original.len());
+    }
+
+    #[test]
+    fn a_web_preview_packs_into_one_blob_the_window_can_slice() {
+        let d = doc();
+        let hw = env_parts();
+        let env = Env {
+            ffmpeg: None,
+            hardware: &hw,
+            allow_hardware: false,
+            output_folder: None,
+        };
+        let view = IRect::new(10, 5, 20, 10);
+        let web = web_preview(&d, &WebOptions::default(), view, &env, 0.0, &Go).expect("web");
+        let blob = web.pack();
+        let meta_len = u32::from_le_bytes(blob[..4].try_into().expect("four bytes")) as usize;
+        let meta: serde_json::Value = serde_json::from_slice(&blob[4..4 + meta_len]).expect("json");
+        assert_eq!(meta["bytes"], web.bytes);
+        assert_eq!(meta["width"], 60);
+        assert_eq!(meta["view"]["w"], 20);
+        let pixels = &blob[4 + meta_len..];
+        assert_eq!(pixels.len(), 2 * 20 * 10 * 4);
+        assert_eq!(&pixels[..20 * 10 * 4], &web.optimized[..]);
+        assert_eq!(&pixels[20 * 10 * 4..], &web.original[..]);
+    }
+
+    #[test]
+    fn save_for_web_writes_the_scaled_file_it_showed() {
+        let d = doc();
+        let hw = env_parts();
+        let env = Env {
+            ffmpeg: None,
+            hardware: &hw,
+            allow_hardware: false,
+            output_folder: None,
+        };
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("out.png");
+        let opts = WebOptions {
+            format: ExportFormat::Png,
+            scale: 50.0,
+            ..Default::default()
+        };
+        let saved = save_web(&d, &path, &opts, &env, 0.0, &Go).expect("save");
+        assert_eq!(
+            image::open(&path).expect("open").to_rgba8().dimensions(),
+            (30, 20)
+        );
+        let shown = web_preview(&d, &opts, IRect::EMPTY, &env, 0.0, &Go).expect("preview");
+        assert_eq!(saved.bytes, Some(shown.bytes));
     }
 }

@@ -18,4 +18,8 @@ background: [number, number, number],
 /**
  * fit under this size, lowering the quality first and then the size (export to x mb)
  */
-target: TargetSize | null, };
+target: TargetSize | null, 
+/**
+ * keep the colour profile in the file
+ */
+embedProfile: boolean, };
