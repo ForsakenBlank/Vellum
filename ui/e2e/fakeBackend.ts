@@ -795,7 +795,9 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     const now = current(doc);
     const merge =
       !doc.sealed &&
-      (kind === "image.adjustment.set" || (kind === "image.smart.filter.set" && slider)) &&
+      (kind === "image.adjustment.set" ||
+        kind === "image.text.set" ||
+        (kind === "image.smart.filter.set" && slider)) &&
       now.kind === kind &&
       doc.at === doc.steps.length - 1;
     doc.image = state;
@@ -855,7 +857,110 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     (
       catalogue as { filters: { id: string; title: string; kind: string; params: Json }[] }
     ).filters.find((f) => f.id === id);
+  // text, laid out as if every font were monospaced: each character 0.6 of the size wide,
+  // carets from a fifth of the size below the baseline to 0.8 above it. enough to drive
+  // the type tool's caret, selection and clicks.
+  type FakeText = {
+    text: string;
+    size: number;
+    leading: number | null;
+    align: string;
+    frame: {
+      type: string;
+      x?: number;
+      y?: number;
+      path?: { subpaths: { nodes: { at: number[] }[] }[] };
+      offset?: number;
+    };
+  };
+  const textLayout = (t: FakeText) => {
+    const w = t.size * 0.6;
+    const lead = t.leading ?? t.size * 1.2;
+    let x0 = t.frame.x ?? 0;
+    let y0 = t.frame.y ?? 0;
+    if (t.frame.type === "box") y0 += t.size * 0.8;
+    if (t.frame.type === "path") {
+      const first = t.frame.path?.subpaths[0]?.nodes[0]?.at ?? [0, 0];
+      x0 = (first[0] ?? 0) + (t.frame.offset ?? 0);
+      y0 = first[1] ?? 0;
+    }
+    let start = 0;
+    const lines = t.text.split("\n").map((para, n) => {
+      const width = para.length * w;
+      const left = t.align === "center" ? x0 - width / 2 : t.align === "right" ? x0 - width : x0;
+      const base = y0 + n * lead;
+      const line = {
+        start,
+        end: start + para.length,
+        carets: Array.from({ length: para.length + 1 }, (_, k) => [
+          left + k * w,
+          base + t.size * 0.2,
+          left + k * w,
+          base - t.size * 0.8,
+        ]),
+      };
+      start += para.length + 1;
+      return line;
+    });
+    return { lines, missingFont: false };
+  };
+  const textBounds = (t: FakeText) => {
+    const l = textLayout(t);
+    const xs = l.lines.flatMap((line) => line.carets.flatMap((c) => [c[0] ?? 0, c[2] ?? 0]));
+    const ys = l.lines.flatMap((line) => line.carets.flatMap((c) => [c[1] ?? 0, c[3] ?? 0]));
+    const x = Math.floor(Math.min(...xs));
+    const y = Math.floor(Math.min(...ys));
+    return { x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y };
+  };
+  const textName = (t: FakeText) => t.text.split("\n")[0]?.trim().slice(0, 30) || "Text";
+  const fontFamilies = () => [
+    {
+      name: "Inter",
+      styles: [
+        { weight: 400, italic: false, name: "Regular" },
+        { weight: 700, italic: false, name: "Bold" },
+      ],
+      axes: [{ tag: "wght", name: "Weight", min: 100, default: 400, max: 900 }],
+      features: ["calt", "liga", "smcp", "ss01", "tnum"],
+      downloaded: false,
+    },
+    {
+      name: "DejaVu Serif",
+      styles: [{ weight: 400, italic: false, name: "Regular" }],
+      axes: [],
+      features: ["liga"],
+      downloaded: false,
+    },
+    ...fake.downloadedFonts.map((name) => ({
+      name,
+      styles: [{ weight: 400, italic: false, name: "Regular" }],
+      axes: [],
+      features: [],
+      downloaded: true,
+    })),
+  ];
+
   const imageHandlers = (): Record<string, (args: Json) => unknown> => ({
+    image_text_layout: (args) => textLayout(args.text as FakeText),
+    image_fonts: () => fontFamilies(),
+    image_font_previews: (args) =>
+      (args.families as string[]).map((family) => ({
+        family,
+        width: 4,
+        height: 2,
+        pixels: Array.from({ length: 32 }, () => 255),
+      })),
+    image_google_fonts: () => [
+      { family: "Lobster", category: "Display", variants: ["400"] },
+      { family: "Roboto Slab", category: "Serif", variants: ["400", "700"] },
+    ],
+    image_download_font: (args) => {
+      const font = args.font as { family: string };
+      fake.downloadedFonts.push(font.family);
+      fake.imageCommands.push({ kind: "image_download_font", params: font });
+      return 1;
+    },
+    image_missing_fonts: () => fake.missingFonts,
     image_new: (args) => {
       const spec = args.spec as { title: string | null };
       const title = spec.title?.trim() || "Untitled";
@@ -1095,6 +1200,38 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         if (!object) throw new Error("That layer is not a smart object.");
         if (typeof params.path === "string" && object.linked) object.linked = params.path;
         imageStep(doc, "Replace contents", record.kind, image);
+      } else if (record.kind === "image.text.add") {
+        const text = params.text as FakeText;
+        const above = image.layers.findIndex((l) => l.id === image.active);
+        const layer = imageLayer(image.nextId++, textName(text), {
+          text,
+          bounds: textBounds(text),
+        });
+        image.layers.splice(above + 1, 0, layer);
+        image.active = layer.id as number;
+        imageStep(doc, "New text", record.kind, image);
+      } else if (record.kind === "image.text.set") {
+        const layer = image.layers.find((l) => l.id === (params.id ?? image.active));
+        if (!layer?.text) throw new Error("That is not a text layer.");
+        const text = params.text as FakeText;
+        if (layer.name === textName(layer.text as FakeText)) layer.name = textName(text);
+        layer.text = text;
+        layer.bounds = textBounds(text);
+        imageStep(doc, "Edit text", record.kind, image);
+      } else if (record.kind === "image.text.replace_font") {
+        for (const l of image.layers) {
+          const t = l.text as { font: { family: string } } | null;
+          if (t && t.font.family.toLowerCase() === String(params.from).toLowerCase()) {
+            t.font.family = (params.to as { family: string }).family;
+          }
+        }
+        fake.missingFonts = fake.missingFonts.filter((f) => f !== params.from);
+        imageStep(doc, "Replace font", record.kind, image);
+      } else if (record.kind === "image.layer.remove") {
+        const ids = (params.ids as number[] | undefined) ?? [image.active];
+        image.layers = image.layers.filter((l) => !ids.includes(l.id as number));
+        image.active = (image.layers.at(-1)?.id as number | undefined) ?? 0;
+        imageStep(doc, "Delete layer", record.kind, image);
       } else if (
         record.kind === "image.retouch.patch" ||
         record.kind === "image.retouch.move" ||
@@ -1381,6 +1518,10 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     imageCommands: [] as { kind: string; params: unknown }[],
     /** every brush stroke the window started, with the settings it began with */
     strokes: [] as { settings: unknown; points: unknown[]; ended: boolean; cancelled: boolean }[],
+    /** google fonts the type tool downloaded */
+    downloadedFonts: [] as string[],
+    /** font families the open picture asks for that "are not installed" */
+    missingFonts: [] as string[],
     /** the liquify and puppet warp calls, in order */
     warps: [] as Record<string, unknown>[],
     /** what the last "copy as file" put on the clipboard */

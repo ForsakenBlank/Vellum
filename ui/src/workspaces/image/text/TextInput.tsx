@@ -4,6 +4,8 @@ import { toScreen } from "../../../lib/viewport/camera";
 import { isMac } from "../../../lib/keys";
 import { useViewCamera } from "../viewCamera";
 import {
+  type Caret,
+  type Pt,
   caretAt,
   lineEnd,
   lineStart,
@@ -103,6 +105,17 @@ export function TextInput({ doc, fail }: { doc: string; fail: (err: unknown) => 
     if (!s) return;
     const ctrl = isMac ? e.metaKey : e.ctrlKey;
     const word = isMac ? e.altKey : e.ctrlKey;
+    const field = e.currentTarget;
+    // the field's own selection follows at once: react reads it for onSelect straight after
+    // this handler, before the next render would set it
+    const move = (to: Caret, anchor?: number, goal: Pt | null = null) => {
+      setCaret(to, anchor, goal);
+      const n = useTextSession.getState().session;
+      if (!n) return;
+      const lo = Math.min(n.anchor, n.caret);
+      const hi = Math.max(n.anchor, n.caret);
+      field.setSelectionRange(lo, hi, n.caret < n.anchor ? "backward" : "forward");
+    };
     const claim = () => {
       e.preventDefault();
       e.stopPropagation();
@@ -125,7 +138,7 @@ export function TextInput({ doc, fail }: { doc: string; fail: (err: unknown) => 
     }
     if (ctrl && (e.key === "a" || e.key === "A")) {
       claim();
-      setCaret({ index: s.text.text.length, atEnd: false }, 0);
+      move({ index: s.text.text.length, atEnd: false }, 0);
       return;
     }
     if (e.key === "Tab") {
@@ -145,13 +158,13 @@ export function TextInput({ doc, fail }: { doc: string; fail: (err: unknown) => 
         const right = e.key === "ArrowRight";
         if (!e.shiftKey && lo !== hi && !word) {
           // an arrow on a selection goes to its edge
-          setCaret({ index: right ? hi : lo, atEnd: false });
+          move({ index: right ? hi : lo, atEnd: false });
           return;
         }
         const to = right
           ? (word ? nextWord : nextChar)(value, here.index)
           : (word ? prevWord : prevChar)(value, here.index);
-        setCaret({ index: to, atEnd: false }, keep);
+        move({ index: to, atEnd: false }, keep);
         return;
       }
       case "ArrowUp":
@@ -159,7 +172,7 @@ export function TextInput({ doc, fail }: { doc: string; fail: (err: unknown) => 
         claim();
         if (!layout) return;
         const moved = moveVertical(layout, here, e.key === "ArrowUp" ? -1 : 1, s.goal);
-        setCaret(moved.caret, keep, moved.goal);
+        move(moved.caret, keep, moved.goal);
         return;
       }
       case "Home":
@@ -167,10 +180,10 @@ export function TextInput({ doc, fail }: { doc: string; fail: (err: unknown) => 
         claim();
         const home = e.key === "Home";
         if (ctrl || !layout) {
-          setCaret({ index: home ? 0 : value.length, atEnd: false }, keep);
+          move({ index: home ? 0 : value.length, atEnd: false }, keep);
           return;
         }
-        setCaret(home ? lineStart(layout, here) : lineEnd(layout, here, value), keep);
+        move(home ? lineStart(layout, here) : lineEnd(layout, here, value), keep);
         return;
       }
     }

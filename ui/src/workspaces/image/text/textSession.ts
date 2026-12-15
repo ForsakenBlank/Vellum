@@ -156,6 +156,7 @@ export function setTextContent(
     atEnd: false,
     goal: null,
     composing,
+    pendingClick: null,
     undo: undo.slice(-200),
     redo: [],
   });
@@ -164,7 +165,14 @@ export function setTextContent(
 
 /** moves the caret; `anchor` keeps a selection, otherwise it collapses */
 export function setCaret(to: Caret, anchor?: number, goal: Pt | null = null) {
-  get().set({ caret: to.index, atEnd: to.atEnd, anchor: anchor ?? to.index, goal });
+  // a key or click that moves the caret wins over a click still waiting for the layout
+  get().set({
+    caret: to.index,
+    atEnd: to.atEnd,
+    anchor: anchor ?? to.index,
+    goal,
+    pendingClick: null,
+  });
 }
 
 /** steps back or forward through this session's typing */
