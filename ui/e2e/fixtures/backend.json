@@ -529,6 +529,12 @@
       "title": "Paste layer style"
     },
     {
+      "category": "Layers",
+      "description": "Show the styles panel: apply, save and delete layer style presets.",
+      "kind": "image.styles",
+      "title": "Styles"
+    },
+    {
       "category": "Type",
       "description": "Show the font, size, spacing, alignment and OpenType settings for text.",
       "kind": "image.text.character",
@@ -1160,6 +1166,9 @@
         "image.select.reselect": [
           "Ctrl+Shift+D"
         ],
+        "image.tool.artboard": [
+          "Shift+V"
+        ],
         "image.tool.brush": [
           "B"
         ],
@@ -1463,6 +1472,9 @@
         ],
         "image.select.reselect": [
           "Ctrl+Shift+D"
+        ],
+        "image.tool.artboard": [
+          "Shift+V"
         ],
         "image.tool.brush": [
           "B"
@@ -1768,6 +1780,9 @@
         "image.select.reselect": [
           "Ctrl+Shift+D"
         ],
+        "image.tool.artboard": [
+          "Shift+V"
+        ],
         "image.tool.brush": [
           "B"
         ],
@@ -2071,6 +2086,9 @@
         ],
         "image.select.reselect": [
           "Ctrl+Shift+D"
+        ],
+        "image.tool.artboard": [
+          "Shift+V"
         ],
         "image.tool.brush": [
           "B"
@@ -2376,6 +2394,9 @@
         ],
         "image.select.reselect": [
           "Ctrl+Shift+D"
+        ],
+        "image.tool.artboard": [
+          "Shift+V"
         ],
         "image.tool.brush": [
           "B"

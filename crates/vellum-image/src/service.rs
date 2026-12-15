@@ -82,6 +82,8 @@ pub struct PreviewRequest {
     pub filter: Option<compose::FilterPreview>,
     /// text being typed with the type tool
     pub text: Option<TypePreview>,
+    /// a layer style dialog's live preview
+    pub style: Option<compose::StylePreview>,
 }
 
 /// text the type tool is typing, drawn in place of the layer it edits (or as a new layer
@@ -678,6 +680,7 @@ impl ImageService {
             l.preview.transform = transform;
             l.preview.filter = request.filter;
             l.preview.text = text;
+            l.preview.style = request.style;
         }
         self.refresh(id);
     }

@@ -58,6 +58,18 @@ pub struct Preview {
     pub filter: Option<FilterPreview>,
     /// text being typed with the type tool
     pub text: Option<TextPreview>,
+    /// a layer style dialog open on a layer: its settings drawn in place of the stored style
+    pub style: Option<StylePreview>,
+}
+
+/// a layer style shown on a layer before the dialog applies it
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StylePreview {
+    pub layer: LayerId,
+    /// the style to draw, or none to draw the layer without one
+    pub style: Option<crate::styles::LayerStyle>,
 }
 
 /// text being typed: drawn in place of a text layer's pixels, or as a new layer just
@@ -603,7 +615,11 @@ impl Builder<'_> {
                 Some(raw),
             );
         }
-        if let Some(style) = base.style.as_ref().filter(|s| s.shows()) {
+        let shown_style = match self.preview.style.as_ref().filter(|p| p.layer == base.id) {
+            Some(p) => p.style.as_ref(),
+            None => base.style.as_ref(),
+        };
+        if let Some(style) = shown_style.filter(|s| s.shows()) {
             let built = crate::styles::build(
                 &mut self.g,
                 style,
@@ -720,5 +736,64 @@ mod tests {
         let a = mask.tile(0, 0).unwrap();
         let b = mask.tile(10, 40).unwrap();
         assert!(Arc::ptr_eq(&a.data, &b.data));
+    }
+
+    #[test]
+    fn a_style_preview_stands_in_for_the_stored_style_until_it_is_cleared() {
+        use crate::raster::{Depth, Raster};
+        use crate::styles::{LayerStyle, default_stroke};
+        let mut doc = ImageDocument::new("t", 64, 64, Depth::U8, Some([1.0, 1.0, 1.0, 1.0]));
+        let id = doc.new_id();
+        let mut r = Raster::rgba(Depth::U8);
+        r.update(IRect::new(16, 16, 20, 20), |_, _, p| {
+            p.copy_from_slice(&[1.0, 0.0, 0.0, 1.0])
+        });
+        doc.layers.push(Layer::pixels(id, "red", r));
+        // a black stroke just outside the square, from the preview and not the document
+        let shown = |doc: &ImageDocument, preview: &Preview| {
+            let (g, n) = build(doc, preview);
+            let out = crate::flatten::node_to_raster(
+                &g,
+                n,
+                IRect::new(0, 0, 64, 64),
+                Depth::U8,
+                doc.working(),
+            )
+            .expect("render");
+            out.get(14, 25, 0)
+        };
+        assert!(
+            shown(&doc, &Preview::default()) > 0.9,
+            "no style, white outside"
+        );
+        let preview = Preview {
+            style: Some(StylePreview {
+                layer: id,
+                style: Some(LayerStyle {
+                    stroke: Some(default_stroke()),
+                    ..Default::default()
+                }),
+            }),
+            ..Default::default()
+        };
+        assert!(shown(&doc, &preview) < 0.1, "the previewed stroke is drawn");
+        assert!(
+            doc.layer(id).expect("layer").style.is_none(),
+            "the document is untouched"
+        );
+        // a stored style can be previewed away
+        doc.layer_mut(id).expect("layer").style = Some(LayerStyle {
+            stroke: Some(default_stroke()),
+            ..Default::default()
+        });
+        assert!(shown(&doc, &Preview::default()) < 0.1);
+        let cleared = Preview {
+            style: Some(StylePreview {
+                layer: id,
+                style: None,
+            }),
+            ..Default::default()
+        };
+        assert!(shown(&doc, &cleared) > 0.9);
     }
 }

@@ -10,6 +10,14 @@ export type WebPreview = {
  */
 bytes: number, 
 /**
+ * how long encoding took, in milliseconds
+ */
+millis: number, 
+/**
+ * what the encoder had to change to fit a target size, in plain words
+ */
+changes: Array<string>, 
+/**
  * the size of the picture after scaling
  */
 width: number, height: number, 

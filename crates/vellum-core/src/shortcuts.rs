@@ -297,6 +297,7 @@ const VELLUM: Table = &[
     ("image.tool.eraser", &["E"]),
     ("image.tool.gradient", &["G"]),
     ("image.tool.gradient_cycle", &["Shift+G"]),
+    ("image.tool.artboard", &["Shift+V"]),
     ("image.tool.hand", &["H"]),
     ("image.tool.zoom", &["Z"]),
     ("image.tool.text", &["T"]),

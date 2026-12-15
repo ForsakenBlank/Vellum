@@ -620,6 +620,9 @@ app_commands! {
     LayerStyle = "image.layer_style", "Layers", "Layer style",
         "Shadows, glows, bevels, overlays and strokes.",
         |ctx| { ui(ctx, "image.layer_style") }
+    StylesPanel = "image.styles", "Layers", "Styles",
+        "Show the styles panel: apply, save and delete layer style presets.",
+        |ctx| { ui(ctx, "image.styles") }
     CopyStyle = "image.style.copy", "Layers", "Copy layer style",
         "Copy the current layer's style.",
         |ctx| { ui(ctx, "image.style.copy") }

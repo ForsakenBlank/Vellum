@@ -595,8 +595,9 @@ impl ImageService {
             }
             fn progress(&self, _f: f32) {}
         }
+        let margin = self.app().settings.get().export.safety_margin_percent;
         job_env(&self.inner.media, |env| {
-            outputs::web_preview(&doc, options, view, env, &Go)
+            outputs::web_preview(&doc, options, view, env, margin, &Go)
         })
     }
 }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_export::Env;
+use vellum_export::size::TargetSize;
 use vellum_gpu::{BlendMode, IRect};
 use vellum_media::Control;
 
@@ -303,6 +304,8 @@ pub struct WebOptions {
     pub scale: f32,
     /// straight srgb behind see through pixels for jpeg
     pub background: [f32; 3],
+    /// fit under this size, lowering the quality first and then the size (export to x mb)
+    pub target: Option<TargetSize>,
 }
 
 impl Default for WebOptions {
@@ -312,6 +315,7 @@ impl Default for WebOptions {
             quality: 70,
             scale: 100.0,
             background: [1.0, 1.0, 1.0],
+            target: None,
         }
     }
 }
@@ -324,6 +328,11 @@ pub struct WebPreview {
     /// the encoded file's size
     #[ts(type = "number")]
     pub bytes: u64,
+    /// how long encoding took, in milliseconds
+    #[ts(type = "number")]
+    pub millis: u64,
+    /// what the encoder had to change to fit a target size, in plain words
+    pub changes: Vec<String>,
     /// the size of the picture after scaling
     pub width: u32,
     pub height: u32,
@@ -351,12 +360,14 @@ fn rgba8_of(img: &image::RgbaImage, view: IRect) -> Vec<u8> {
 }
 
 /// encodes the picture with the web settings and decodes it again, for the side by side
-/// comparison. `view` is the part to send back, in scaled pixels.
+/// comparison. `view` is the part to send back, in scaled pixels. `margin` is the safety
+/// margin export to a size keeps under the target.
 pub fn web_preview(
     doc: &ImageDocument,
     opts: &WebOptions,
     view: IRect,
     env: &Env,
+    margin: f64,
     control: &dyn Control,
 ) -> Result<WebPreview, String> {
     let mut d = doc.clone();
@@ -379,15 +390,26 @@ pub fn web_preview(
     let options = ExportOptions {
         format: opts.format,
         quality: opts.quality.clamp(1, 100),
-        target: None,
+        target: opts.target,
         background: opts.background,
         embed_profile: false,
     };
-    export(&d, &path, &options, env, 0.0, control)?;
+    let started = std::time::Instant::now();
+    let saved = export(&d, &path, &options, env, margin, control)?;
+    let millis = started.elapsed().as_millis() as u64;
     let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let decoded = vellum_media::picture::decode(&path, Default::default(), env.ffmpeg)
         .map_err(|err| format!("The result could not be read back: {err}"))?;
-    let optimized = decoded.first().clone();
+    let mut optimized = decoded.first().clone();
+    // export to a size can scale the picture down: stretch it back so both sides line up
+    if optimized.dimensions() != (d.width, d.height) {
+        optimized = image::imageops::resize(
+            &optimized,
+            d.width,
+            d.height,
+            image::imageops::FilterType::Triangle,
+        );
+    }
     let original_path = temp.path().join("original.png");
     export(
         &d,
@@ -412,6 +434,8 @@ pub fn web_preview(
     };
     Ok(WebPreview {
         bytes,
+        millis,
+        changes: saved.changes,
         width: d.width,
         height: d.height,
         view,
@@ -565,8 +589,8 @@ mod tests {
             quality: 95,
             ..Default::default()
         };
-        let a = web_preview(&d, &low, IRect::EMPTY, &env, &Go).expect("low");
-        let b = web_preview(&d, &high, IRect::new(0, 0, 30, 20), &env, &Go).expect("high");
+        let a = web_preview(&d, &low, IRect::EMPTY, &env, 0.0, &Go).expect("low");
+        let b = web_preview(&d, &high, IRect::new(0, 0, 30, 20), &env, 0.0, &Go).expect("high");
         assert!(a.bytes < b.bytes, "{} vs {}", a.bytes, b.bytes);
         assert_eq!(a.optimized.len(), 60 * 40 * 4);
         assert_eq!(b.view, IRect::new(0, 0, 30, 20));
@@ -579,9 +603,67 @@ mod tests {
             },
             IRect::EMPTY,
             &env,
+            0.0,
             &Go,
         )
         .expect("half");
         assert_eq!((half.width, half.height), (30, 20));
+    }
+
+    #[test]
+    fn save_for_web_can_fit_under_a_size_and_reports_how_long_it_took() {
+        // noise, so a jpeg of it cannot be tiny at a high quality
+        let mut d = ImageDocument::new("n", 200, 200, Depth::U8, Some([0.5, 0.5, 0.5, 1.0]));
+        let id = d.new_id();
+        let mut r = Raster::rgba(Depth::U8);
+        r.update(IRect::new(0, 0, 200, 200), |x, y, p| {
+            let h = (x as u32)
+                .wrapping_mul(73856093)
+                .wrapping_add((y as u32).wrapping_mul(19349663))
+                .wrapping_mul(2654435761);
+            let v = (h >> 24) as f32 / 255.0;
+            p.copy_from_slice(&[v, 1.0 - v, v * 0.5, 1.0]);
+        });
+        d.layers.push(Layer::pixels(id, "noise", r));
+        let hw = env_parts();
+        let env = Env {
+            ffmpeg: None,
+            hardware: &hw,
+            allow_hardware: false,
+            output_folder: None,
+        };
+        let free = web_preview(
+            &d,
+            &WebOptions {
+                quality: 100,
+                ..Default::default()
+            },
+            IRect::EMPTY,
+            &env,
+            0.0,
+            &Go,
+        )
+        .expect("free");
+        let goal = free.bytes / 3;
+        let fitted = web_preview(
+            &d,
+            &WebOptions {
+                quality: 100,
+                target: Some(TargetSize {
+                    amount: goal as f64 / 1_000_000.0,
+                    unit: vellum_core::settings::SizeUnit::Mb,
+                }),
+                ..Default::default()
+            },
+            IRect::EMPTY,
+            &env,
+            0.0,
+            &Go,
+        )
+        .expect("fitted");
+        assert!(fitted.bytes <= goal, "{} over {goal}", fitted.bytes);
+        assert!(fitted.changes != free.changes, "{:?}", fitted.changes);
+        // both sides keep the picture's size even when export to a size shrank the file
+        assert_eq!(fitted.optimized.len(), fitted.original.len());
     }
 }
