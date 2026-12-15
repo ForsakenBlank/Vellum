@@ -48,7 +48,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6b | Adjustments panel and Camera Raw | Done | Sonnet 5.5 | high | 0.6% | 36% |
 | 6c | Filter gallery, smart objects, smart filters | Done | Sonnet 5.5 | high | 0.6% | 36.6% |
 | 6d | Retouching tools, liquify, puppet warp | Done | Sonnet 5.5 | high | 0.6% | 37.2% |
-| 6e | Text tool and fonts | Not started | Opus 5.5 | high | 0.6% | 37.8% |
+| 6e | Text tool and fonts | Done | Opus 5.5 | high | 0.6% | 37.8% |
 | 6f | Shapes, pen tools and paths | Not started | Opus 5.5 | high | 0.6% | 38.4% |
 | 6g | Layer styles, PSD saving, export dialogs | Not started | Sonnet 5.5 | high | 0.6% | 39% |
 | 7a | AI runtime and model manager | Not started | Opus 5.5 | high | 1% | 40% |
@@ -814,10 +814,12 @@ vitest for the tool settings and pin maths, and a playwright test that clones a 
 #### 6e: Text tool and fonts
 
 **Done when:**
-- [ ] Point and paragraph text typed straight on the canvas, with a caret, selection and IME support
-- [ ] Character and paragraph panels, OpenType features and variable font axes
-- [ ] Text on a path and warp text
-- [ ] Font browser with previews, favourites and Google Fonts download; missing fonts dialog
+- [x] Point and paragraph text typed straight on the canvas, with a caret, selection and IME support
+- [x] Character and paragraph panels, OpenType features and variable font axes
+- [x] Text on a path and warp text
+- [x] Font browser with previews, favourites and Google Fonts download; missing fonts dialog
+
+Notes from the build: the engine gained three small backward compatible pieces. A text preview in `PreviewRequest` (`TypePreview`) draws the open text in place of the layer, or as a new layer above the active one, so typing never touches the history and Enter commits one step. `image_text_layout` returns a caret position for every character boundary (in UTF-16 indexes, with wrapping, paths, warp and the layer transform applied), so the window's caret and selection maths work for every kind of text. `TextLayer.paragraph` adds left, right and first line indents and space before and after (missing in older documents means zero). The engine has one style per text layer, so the panels style the whole layer, not a run of characters, and kerning is metrics (the `kern` feature) or none. Text on a path uses saved paths and path shapes, since the pen and shape tools come in 6f. `apps/desktop` could not be compiled in the build container (no gtk libraries), so the new Tauri command was checked only by reading it.
 
 **Model:** Opus 5.5 · **Effort:** high
 

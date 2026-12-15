@@ -4,6 +4,19 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6, step 6e: text tool and fonts (2026-12-15)
+
+Added
+
+- A Type tool (T): click for a line of text, drag for a paragraph box, or click a saved path to type along it. Text is typed straight on the picture with a blinking caret, a selection you can drag or extend with Shift, double and triple click for a word or paragraph, arrow keys (with Ctrl or Alt for words), Home and End, Ctrl+A, local undo while typing, copy, cut and paste, and input methods for non latin scripts. Enter commits one step, Shift Enter starts a new line, Esc cancels. Double click a text layer with any tool to edit it.
+- A Character and paragraph panel: font, style, size, leading, tracking, kerning, colour and opacity, alignment and justify, left, right and first line indents, space before and after, OpenType features as checkboxes and variable font axes as sliders.
+- A Type options bar with the font, size, alignment, Warp text and commit and cancel buttons while typing.
+- A Warp text panel in place of the side column: style, bend and horizontal and vertical distortion, with the picture still visible.
+- A font browser in place of the side column: each font previewed in itself, search, preview text, favourites, recent, variable and downloaded filters, and Google Fonts with a Download button that runs as a job.
+- A missing fonts dialog listing fonts a document uses but this computer lacks, each with Download (when Google Fonts has it) or Replace.
+- A Type menu with these commands, also in the palette.
+- The engine draws open text as a preview, answers where every caret goes (`image_text_layout`), and text layers gained paragraph indents and spacing. Older documents open unchanged.
+
 ### Phase 6, step 6d: retouching tools, liquify and puppet warp (2026-12-15)
 
 Added
