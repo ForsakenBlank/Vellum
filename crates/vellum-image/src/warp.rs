@@ -27,12 +27,23 @@ pub struct Mesh {
     pub cols: usize,
     pub rows: usize,
     pub points: Vec<[f32; 2]>,
+    /// 0 to 1 for each point, how much liquify's freeze mask protects it. empty means
+    /// nothing is frozen. it only lives while liquify is open, so it is not saved.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub frozen: Vec<f32>,
 }
 
 /// the grid spacing in document pixels, coarser for big layers so meshes stay small
 pub fn spacing_for(area: IRect) -> f32 {
     let long = area.w.max(area.h) as f32;
     (long / 200.0).clamp(8.0, 64.0)
+}
+
+/// the spacing for a puppet warp mesh: 0.5 is half as many points, 2 is twice as many
+pub fn spacing_with_density(area: IRect, density: f32) -> f32 {
+    let density = if density.is_finite() { density } else { 1.0 };
+    (spacing_for(area) / density.clamp(0.25, 4.0)).max(4.0)
 }
 
 impl Mesh {
@@ -52,6 +63,7 @@ impl Mesh {
             cols,
             rows,
             points,
+            frozen: Vec::new(),
         }
     }
 
@@ -101,6 +113,10 @@ pub enum LiquifyTool {
     Smooth,
     /// turns pixels clockwise around the brush
     Twirl,
+    /// paints the freeze mask: frozen pixels stay put under every other brush
+    Freeze,
+    /// rubs the freeze mask out
+    Thaw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -133,8 +149,13 @@ impl Mesh {
         let radius = (brush.size / 2.0).max(1.0);
         let rate = brush.pressure.clamp(0.0, 1.0);
         let soft = brush.density.clamp(0.0, 1.0);
+        if matches!(brush.tool, LiquifyTool::Freeze | LiquifyTool::Thaw) {
+            self.paint_freeze(brush, at);
+            return;
+        }
         let homes: Vec<[f32; 2]> = (0..self.points.len()).map(|i| self.home(i)).collect();
         let before = self.points.clone();
+        let frozen = std::mem::take(&mut self.frozen);
         for (i, p) in self.points.iter_mut().enumerate() {
             let d = (p[0] - at[0]).hypot(p[1] - at[1]);
             if d >= radius {
@@ -142,7 +163,9 @@ impl Mesh {
             }
             let t = d / radius;
             // a smooth bump, flatter in the middle when the density is low
-            let w = (1.0 - t * t).powf(1.0 + soft * 2.0) * rate;
+            let mut w = (1.0 - t * t).powf(1.0 + soft * 2.0) * rate;
+            // the freeze mask protects a point from every brush
+            w *= 1.0 - frozen.get(i).copied().unwrap_or(0.0);
             match brush.tool {
                 LiquifyTool::ForwardWarp => {
                     p[0] += delta[0] * w;
@@ -186,7 +209,34 @@ impl Mesh {
                     p[0] = at[0] + dx * c - dy * s;
                     p[1] = at[1] + dx * s + dy * c;
                 }
+                LiquifyTool::Freeze | LiquifyTool::Thaw => {}
             }
+        }
+        self.frozen = frozen;
+    }
+
+    /// the freeze mask is painted on the pixels under the brush, where the mesh has put
+    /// them now. frozen points do not move, so the mask stays where it was painted.
+    fn paint_freeze(&mut self, brush: &LiquifyBrush, at: [f32; 2]) {
+        let radius = (brush.size / 2.0).max(1.0);
+        let soft = brush.density.clamp(0.0, 1.0);
+        if self.frozen.len() != self.points.len() {
+            self.frozen = vec![0.0; self.points.len()];
+        }
+        for i in 0..self.points.len() {
+            let p = self.points[i];
+            let d = (p[0] - at[0]).hypot(p[1] - at[1]);
+            if d >= radius {
+                continue;
+            }
+            let t = d / radius;
+            let w = (1.0 - t * t).powf(1.0 - soft * 0.8);
+            let f = &mut self.frozen[i];
+            *f = if brush.tool == LiquifyTool::Freeze {
+                f.max(w)
+            } else {
+                (*f - w).max(0.0)
+            };
         }
     }
 }
@@ -202,6 +252,42 @@ pub struct Pin {
 
 /// where `v` lands when the pins move, by rigid moving least squares
 pub fn puppet_point(pins: &[Pin], v: [f32; 2]) -> [f32; 2] {
+    puppet_point_with(pins, v, 1.0)
+}
+
+/// the same with a rigidity from 0 to 1. at 1 the layer turns and bends like a stiff
+/// puppet. at 0 every point just follows the pins' pull, so it stretches like rubber.
+pub fn puppet_point_with(pins: &[Pin], v: [f32; 2], rigidity: f32) -> [f32; 2] {
+    let stiff = if rigidity.is_finite() {
+        rigidity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let rigid = rigid_point(pins, v);
+    if stiff >= 1.0 || pins.len() < 2 {
+        return rigid;
+    }
+    // each pin's move, weighted by how near it is (shepard), added to where v started
+    let mut pull = [0.0; 2];
+    let mut total = 0.0;
+    for p in pins {
+        let d2 = (p.from[0] - v[0]).powi(2) + (p.from[1] - v[1]).powi(2);
+        if d2 < 1e-8 {
+            return p.to;
+        }
+        let w = 1.0 / d2;
+        total += w;
+        pull[0] += (p.to[0] - p.from[0]) * w;
+        pull[1] += (p.to[1] - p.from[1]) * w;
+    }
+    let soft = [v[0] + pull[0] / total, v[1] + pull[1] / total];
+    [
+        soft[0] + (rigid[0] - soft[0]) * stiff,
+        soft[1] + (rigid[1] - soft[1]) * stiff,
+    ]
+}
+
+fn rigid_point(pins: &[Pin], v: [f32; 2]) -> [f32; 2] {
     match pins {
         [] => return v,
         [one] => {
@@ -249,9 +335,16 @@ pub fn puppet_point(pins: &[Pin], v: [f32; 2]) -> [f32; 2] {
 
 impl Mesh {
     /// places every grid point for these pins
-    pub fn puppet(&mut self, pins: &[Pin]) {
+    pub fn puppet(&mut self, pins: &[Pin], rigidity: f32) {
         for i in 0..self.points.len() {
-            self.points[i] = puppet_point(pins, self.home(i));
+            self.points[i] = puppet_point_with(pins, self.home(i), rigidity);
+        }
+    }
+
+    /// puts every point back where it started
+    pub fn restore_all(&mut self) {
+        for i in 0..self.points.len() {
+            self.points[i] = self.home(i);
         }
     }
 }
@@ -392,6 +485,88 @@ mod tests {
         ];
         let p = puppet_point(&both, [3.0, 7.0]);
         assert!((p[0] - 8.0).abs() < 1e-3 && (p[1] - 12.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn frozen_points_stay_put_and_thawed_ones_move_again() {
+        let area = IRect::of_size(200, 200);
+        let push = LiquifyBrush {
+            size: 60.0,
+            pressure: 1.0,
+            ..Default::default()
+        };
+        let freeze = LiquifyBrush {
+            tool: LiquifyTool::Freeze,
+            ..push
+        };
+        let mut m = Mesh::identity(area, 10.0);
+        let i = 10 * m.cols + 10;
+        m.liquify(&freeze, [100.0, 100.0], [0.0; 2]);
+        assert!(m.frozen[i] > 0.9);
+        m.liquify(&push, [100.0, 100.0], [10.0, 0.0]);
+        assert!((m.points[i][0] - 100.0).abs() < 0.5, "the middle is frozen");
+        let thaw = LiquifyBrush {
+            tool: LiquifyTool::Thaw,
+            ..push
+        };
+        m.liquify(&thaw, [100.0, 100.0], [0.0; 2]);
+        m.liquify(&push, [100.0, 100.0], [10.0, 0.0]);
+        assert!(m.points[i][0] > 100.0);
+    }
+
+    #[test]
+    fn restore_all_puts_every_point_back() {
+        let mut m = Mesh::identity(IRect::of_size(100, 100), 10.0);
+        m.liquify(
+            &LiquifyBrush {
+                pressure: 1.0,
+                ..Default::default()
+            },
+            [50.0, 50.0],
+            [20.0, 0.0],
+        );
+        assert!(!m.is_identity());
+        m.restore_all();
+        assert!(m.is_identity());
+    }
+
+    #[test]
+    fn rigidity_blends_between_stiff_and_rubbery() {
+        let pins = [
+            Pin {
+                from: [0.0, 0.0],
+                to: [0.0, 0.0],
+            },
+            Pin {
+                from: [100.0, 0.0],
+                to: [100.0, 0.0],
+            },
+            Pin {
+                from: [50.0, 40.0],
+                to: [50.0, 80.0],
+            },
+        ];
+        let v = [50.0, 100.0];
+        let stiff = puppet_point_with(&pins, v, 1.0);
+        assert_eq!(stiff, puppet_point(&pins, v));
+        let loose = puppet_point_with(&pins, v, 0.0);
+        let half = puppet_point_with(&pins, v, 0.5);
+        assert!(loose != stiff);
+        let mid = [(loose[0] + stiff[0]) / 2.0, (loose[1] + stiff[1]) / 2.0];
+        assert!((half[0] - mid[0]).abs() < 1e-3 && (half[1] - mid[1]).abs() < 1e-3);
+        // a pin is always where it was dragged to
+        assert_eq!(puppet_point_with(&pins, [50.0, 40.0], 0.0), [50.0, 80.0]);
+    }
+
+    #[test]
+    fn density_changes_how_many_points_the_mesh_has() {
+        let area = IRect::of_size(400, 400);
+        let few = Mesh::identity(area, spacing_with_density(area, 0.5));
+        let normal = Mesh::identity(area, spacing_with_density(area, 1.0));
+        let many = Mesh::identity(area, spacing_with_density(area, 2.0));
+        assert!(few.points.len() < normal.points.len());
+        assert!(normal.points.len() < many.points.len());
+        assert_eq!(spacing_with_density(area, f32::NAN), spacing_for(area));
     }
 
     #[test]

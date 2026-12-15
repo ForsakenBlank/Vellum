@@ -1067,7 +1067,7 @@ mod tests {
         service.set_preview(&id, PreviewRequest::default());
 
         // liquify is one undo step
-        service.warp_begin(&id, None).unwrap();
+        service.warp_begin(&id, None, None).unwrap();
         service
             .liquify(
                 &id,
@@ -1086,7 +1086,7 @@ mod tests {
             .map(|h| h.entries.len())
             .unwrap_or(0);
         assert!(steps >= 2, "the warp is in the history");
-        service.warp_begin(&id, None).unwrap();
+        service.warp_begin(&id, None, None).unwrap();
         service
             .puppet(
                 &id,
@@ -1100,6 +1100,7 @@ mod tests {
                         to: [85.0, 40.0],
                     },
                 ],
+                None,
             )
             .unwrap();
         service.warp_end(&id, false, "Puppet warp").unwrap();

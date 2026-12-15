@@ -19,7 +19,7 @@ use super::{ContentsLink, ImageService, failed};
 use crate::commands::Cmd;
 use crate::compose::{self, Preview, registry};
 use crate::document::{ImageDocument, LayerId};
-use crate::warp::{LiquifyBrush, Mesh, MeshWarp, Pin, spacing_for};
+use crate::warp::{LiquifyBrush, Mesh, MeshWarp, Pin, spacing_with_density};
 use crate::{adjustments, fonts, outputs, smart, styles, vector};
 
 /// everything the adjustment, filter and style panels need to build their controls
@@ -204,8 +204,14 @@ impl ImageService {
         Ok(out)
     }
 
-    /// starts liquify or puppet warp on a layer
-    pub fn warp_begin(&self, id: &str, layer: Option<LayerId>) -> Result<LayerId, String> {
+    /// starts liquify or puppet warp on a layer. density scales the mesh's point count,
+    /// 1 when it is not given.
+    pub fn warp_begin(
+        &self,
+        id: &str,
+        layer: Option<LayerId>,
+        density: Option<f32>,
+    ) -> Result<LayerId, String> {
         let (lid, area) = self.read(id, |d| {
             let lid = layer.or(d.active).ok_or("Pick a layer to warp first.")?;
             let l = d.layer(lid).ok_or("That layer is gone.")?;
@@ -213,7 +219,7 @@ impl ImageService {
             let area = l.bounds().union(&d.canvas());
             Ok::<_, String>((lid, area))
         })??;
-        let mesh = Mesh::identity(area, spacing_for(area));
+        let mesh = Mesh::identity(area, spacing_with_density(area, density.unwrap_or(1.0)));
         let mut live = self.inner.live.lock();
         let l = live.entry(id.to_owned()).or_default();
         l.preview.mesh = Some((lid, Arc::new(mesh.clone())));
@@ -244,13 +250,13 @@ impl ImageService {
         Ok(())
     }
 
-    /// puppet warp: places the mesh for these pins
-    pub fn puppet(&self, id: &str, pins: &[Pin]) -> Result<(), String> {
+    /// puppet warp: places the mesh for these pins. rigidity is 1 when it is not given.
+    pub fn puppet(&self, id: &str, pins: &[Pin], rigidity: Option<f32>) -> Result<(), String> {
         {
             let mut live = self.inner.live.lock();
             let l = live.get_mut(id).ok_or("Puppet warp is not open.")?;
             let (lid, mesh) = l.warp.as_mut().ok_or("Puppet warp is not open.")?;
-            mesh.puppet(pins);
+            mesh.puppet(pins, rigidity.unwrap_or(1.0));
             l.preview.mesh = Some((*lid, Arc::new(mesh.clone())));
         }
         self.refresh(id);

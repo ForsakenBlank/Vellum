@@ -275,8 +275,12 @@ pub async fn image_warp_begin(
     state: State<'_, AppState>,
     document: String,
     layer: Option<LayerId>,
+    density: Option<f32>,
 ) -> IpcResult<LayerId> {
-    off_main(&state, move |images| images.warp_begin(&document, layer)).await
+    off_main(&state, move |images| {
+        images.warp_begin(&document, layer, density)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -297,8 +301,12 @@ pub async fn image_puppet(
     state: State<'_, AppState>,
     document: String,
     pins: Vec<Pin>,
+    rigidity: Option<f32>,
 ) -> IpcResult<()> {
-    off_main(&state, move |images| images.puppet(&document, &pins)).await
+    off_main(&state, move |images| {
+        images.puppet(&document, &pins, rigidity)
+    })
+    .await
 }
 
 #[tauri::command]
