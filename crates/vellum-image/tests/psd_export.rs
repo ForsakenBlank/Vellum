@@ -303,3 +303,33 @@ fn the_media_core_previews_what_vellum_saves_at_every_depth() {
         assert!(worst <= 2, "{depth:?} {ext}: off by {worst}");
     }
 }
+
+/// photoshop's artboard records are not written, but the picture must look the same when
+/// the file comes back: the background and the cut to the box go out as a layer and a mask
+#[test]
+fn artboards_look_the_same_after_a_round_trip() {
+    use vellum_image::document::Artboard;
+    for depth in [Depth::U8, Depth::F32] {
+        let mut doc = ImageDocument::new("boards", W, H, depth, Some([0.2, 0.3, 0.4, 1.0]));
+        // a red square crossing the right edge of the artboard
+        let child = layer(
+            &mut doc,
+            "Square",
+            IRect::new(30, 10, 30, 20),
+            [0.9, 0.1, 0.1, 1.0],
+        );
+        let id = doc.new_id();
+        let mut board = Layer::group(id, "Phone", vec![child]);
+        board.artboard = Some(Artboard {
+            rect: IRect::new(5, 5, 40, 40),
+            background: Some([1.0, 1.0, 0.0, 1.0]),
+        });
+        doc.layers.push(board);
+        let bytes = psd_write::encode(&doc, false).expect("encode");
+        let back = psd::read(std::io::Cursor::new(bytes)).expect("read");
+        let a = flatten::merged(&doc, doc.canvas(), depth).expect("before");
+        let b = flatten::merged(&back, back.canvas(), depth).expect("after");
+        let diff = worst(&a, &b);
+        assert!(diff < 0.01, "{depth:?}: off by {diff}");
+    }
+}

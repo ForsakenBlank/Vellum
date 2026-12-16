@@ -368,9 +368,26 @@ impl Writer<'_> {
                     end.section = Some(3);
                     end.hidden = !layer.visible;
                     out.push(end);
+                    // photoshop's artboard records are not written, so an artboard goes out
+                    // as a group that looks the same: its background as the bottom layer
+                    // and its box as the group's mask
+                    let board = layer.artboard.filter(|b| !b.rect.is_empty());
+                    if let Some(bg) = board.and_then(|b| b.background.map(|bg| (b.rect, bg)))
+                        && bg.1[3] > 0.0
+                    {
+                        let (rect, color) = bg;
+                        let mut back = Rec::empty(&format!("{} background", layer.name));
+                        back.rect = rect;
+                        back.pixels =
+                            vec![crate::vector_ops::to_doc(self.doc)(color); rect.area() as usize];
+                        out.push(back);
+                    }
                     self.layers(children, out)?;
                     let mut rec = Rec::empty(&layer.name);
                     self.common(layer, &mut rec);
+                    if let Some(b) = layer.artboard {
+                        rec.mask = Some(board_mask(b.rect, rec.mask.take()));
+                    }
                     if *pass_through && layer.blend == BlendMode::Normal {
                         rec.blend = *b"pass";
                     }
@@ -413,6 +430,30 @@ impl Writer<'_> {
         }
         Ok(())
     }
+}
+
+/// an artboard's box as a group mask, times the group's own mask if it has one
+fn board_mask(
+    board: IRect,
+    own: Option<(IRect, Vec<f32>, u8, bool)>,
+) -> (IRect, Vec<f32>, u8, bool) {
+    if board.is_empty() {
+        return (IRect::new(board.x, board.y, 1, 1), vec![0.0], 0, false);
+    }
+    let mut values = Vec::with_capacity(board.area() as usize);
+    for y in board.y..board.bottom() {
+        for x in board.x..board.right() {
+            let v = match &own {
+                Some((r, v, _, false)) if r.contains(x, y) => {
+                    v[((y - r.y) as u32 * r.w + (x - r.x) as u32) as usize]
+                }
+                Some((_, _, outside, false)) => f32::from(*outside) / 255.0,
+                _ => 1.0,
+            };
+            values.push(v);
+        }
+    }
+    (board, values, 0, false)
 }
 
 fn read_rgba(r: &Raster) -> (IRect, Vec<[f32; 4]>) {
