@@ -883,6 +883,14 @@ the engine side exists (layer styles, style presets, psd saving, artboards, expo
 playwright test for the layer style dialog and save for web.
 ```
 
+#### Phase 6 review
+
+- [x] Phase 6 reviewed (section 10's phase review prompt): the whole diff read for rule breaks, every check run, the parts 6g did not try run in the real app, and what it found fixed
+
+Notes from the review: every check passed before and after (`cargo fmt`, `clippy -D warnings`, 742 Rust tests with the gpu required, typecheck, ESLint, Prettier, 369 Vitest tests, 61 Playwright tests). The real app was driven through WebDriver and found five bugs, all fixed with tests: brush and retouch strokes panicked in debug builds (a seed overflow), the edit contents tab lost its smart object after a crash and restore, trimmed layer exports ran past the canvas, artboards lost their background and clip in saved PSD files, and the Info panel garbled 16 bit PSDs (the `psd` crate narrows only the red channel). The stale canvas 6g saw after adding a shape did not happen again in seven tries. Not checked: Google Fonts downloads (the host is blocked in the review container), IME input, and Windows and macOS. Left for later: the canvas moves up and down a little when the options bar changes height between tools, the layer list gets only two or three rows in a 1280 by 800 window, and a few text chips (filter gallery categories, font browser filters) have no tooltip.
+
+**Model:** Opus 5.5 · **Effort:** high
+
 ---
 
 ### Phase 7: AI toolkit

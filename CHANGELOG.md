@@ -4,6 +4,20 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 6 review (2026-12-16)
+
+Fixed
+
+- Every brush and retouch stroke failed in debug builds with an overflow message, because the random seed for scatter was multiplied without wrapping. Release builds were not affected.
+- After a crash and restore, an Edit contents tab saved as a new file instead of updating its smart object. The link now survives the restore.
+- Export layers to files with trim on could make pictures bigger than the canvas, with whatever hung off the edge (a moved layer, a drop shadow). It now cuts at the canvas edge, like Photoshop.
+- Artboards saved in a Photoshop file lost their background colour and stopped cutting their contents to their box, so the reopened file looked different. They now go out as a group with a mask and a background layer, and look the same in Vellum, Photoshop and other apps.
+- The Info panel and thumbnails showed 16 bit Photoshop files with garbled colours, and refused PSB files. Grey and RGB Photoshop files at 8, 16 and 32 bits now preview correctly.
+
+Checked in the real app
+
+- The parts step 6g did not try, driven through WebDriver on Linux: smart objects and smart filters, retouching strokes in an Edit contents tab, a crash and restore, copy, paste and clear layer style from the Layer menu, export artboards, export layers and save as PSB.
+
 ### Phase 6, step 6g: layer styles, Photoshop saving and export dialogs (2026-12-15)
 
 Added
