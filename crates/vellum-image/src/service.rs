@@ -278,6 +278,10 @@ impl ImageService {
         if is_project {
             let mut doc = format::open(path)?;
             doc.title.clear();
+            // two copies of one file must not share a uid, and a file is no smart object's
+            // contents
+            doc.uid = crate::document::new_uid();
+            doc.contents_of = None;
             return Ok(doc);
         }
         let layered = path
@@ -347,11 +351,39 @@ impl ImageService {
             .map_err(failed)
     }
 
+    /// the smart object a contents document saves into. after a crash and restore the
+    /// window ids are new, so the link is found again from the document's own record.
+    fn contents_link(&self, id: &str) -> Result<Option<ContentsLink>, String> {
+        if let Some(link) = self.inner.contents.lock().get(id).cloned() {
+            return Ok(Some(link));
+        }
+        let Some(of) = self.read(id, |d| d.contents_of)? else {
+            return Ok(None);
+        };
+        let parent = self
+            .app()
+            .documents
+            .list()
+            .into_iter()
+            .find(|d| d.id != id && self.read(&d.id, |doc| doc.uid).ok() == Some(of.parent))
+            .ok_or(
+                "The document these contents came from is closed. Export them as a picture instead.",
+            )?;
+        let link = ContentsLink {
+            parent: parent.id,
+            layer: of.layer,
+        };
+        self.inner
+            .contents
+            .lock()
+            .insert(id.to_owned(), link.clone());
+        Ok(Some(link))
+    }
+
     /// `file.save`: saves to the document's `.vellum` file, or asks where to save
     pub fn save(&self, id: &str) -> Result<SaveOutcome, String> {
         // the contents of a smart object save into the smart object, not into a file
-        let link = self.inner.contents.lock().get(id).cloned();
-        if let Some(link) = link {
+        if let Some(link) = self.contents_link(id)? {
             self.save_contents(id, &link)?;
             return Ok(SaveOutcome::Started);
         }
@@ -1230,6 +1262,74 @@ mod tests {
         // a layer without one is left out of the answer
         let none = service.thumbnails(&id, &[(99 | FILTER_MASK_BIT, true)], 32);
         assert!(none.unwrap().is_empty());
+    }
+
+    #[test]
+    fn contents_still_save_into_their_smart_object_after_a_restore() {
+        use vellum_core::documents::DocumentModel;
+        let (_dir, app, service) = start();
+        let parent = service
+            .new_document(
+                &NewImage {
+                    title: Some("parent".into()),
+                    width: 20,
+                    height: 10,
+                    depth: Depth::U8,
+                    background: Some([1.0, 0.0, 0.0, 1.0]),
+                },
+                "main",
+            )
+            .unwrap()
+            .id;
+        let rec = |kind: &str, params: serde_json::Value| CommandRecord::new(kind, params);
+        app.documents
+            .execute(&parent, &rec("image.smart.convert", serde_json::json!({})))
+            .unwrap();
+        let layer = service.read(&parent, |d| d.layers[0].id).unwrap();
+        let inner = service.open_contents(&parent, layer, "main").unwrap().id;
+
+        // the link and the parent's uid survive the autosave state, which is what a
+        // restore reads back
+        let (state, uid) = service
+            .read(&inner, |d| (d.to_state().unwrap(), d.uid))
+            .unwrap();
+        let back: crate::format::ImageState = serde_json::from_value(state).unwrap();
+        assert_eq!(back.uid, Some(uid));
+        let parent_uid = service.read(&parent, |d| d.uid).unwrap();
+        assert_ne!(parent_uid, uid);
+        assert_eq!(
+            back.contents_of.map(|c| (c.parent, c.layer)),
+            Some((parent_uid, layer))
+        );
+
+        // a restore starts with no links in memory: saving finds the parent again
+        service.inner.contents.lock().clear();
+        app.documents
+            .execute(
+                &inner,
+                &rec(
+                    "image.fill.add",
+                    serde_json::json!({ "fill": { "type": "solid", "color": [0.0, 0.0, 1.0, 1.0] } }),
+                ),
+            )
+            .unwrap();
+        assert_eq!(service.save(&inner).unwrap(), SaveOutcome::Started);
+        let blue = service
+            .read(&parent, |d| {
+                d.layer(layer)
+                    .and_then(|l| l.smart())
+                    .unwrap()
+                    .source
+                    .get(5, 5, 2)
+            })
+            .unwrap();
+        assert!(blue > 0.9, "the contents arrived: {blue}");
+
+        // with the parent closed it says why instead of saving somewhere else
+        service.inner.contents.lock().clear();
+        app.documents.close(&parent).unwrap();
+        let err = service.save(&inner).unwrap_err();
+        assert!(err.contains("is closed"), "{err}");
     }
 
     #[test]

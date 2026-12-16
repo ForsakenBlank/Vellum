@@ -420,6 +420,35 @@ pub struct ImageDocument {
     pub next_id: u32,
     /// set while the file is still loading in the background
     pub loading: Option<String>,
+    /// tells open documents apart across a crash and restore, where their ids change
+    pub uid: u64,
+    /// the smart object this document is the contents of, kept so the link survives a
+    /// restore after a crash
+    pub contents_of: Option<ContentsOf>,
+}
+
+/// the smart object an "edit contents" document saves into
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentsOf {
+    /// the parent document's `uid`
+    pub parent: u64,
+    pub layer: LayerId,
+}
+
+/// a uid no other document in this run has. it starts from the clock, so documents
+/// restored from an earlier run do not clash with new ones.
+pub fn new_uid() -> u64 {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: OnceLock<AtomicU64> = OnceLock::new();
+    NEXT.get_or_init(|| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64);
+        AtomicU64::new(now)
+    })
+    .fetch_add(1, Ordering::Relaxed)
 }
 
 impl ImageDocument {
@@ -469,6 +498,8 @@ impl ImageDocument {
             paths: Vec::new(),
             next_id: 1,
             loading: None,
+            uid: new_uid(),
+            contents_of: None,
         }
     }
 

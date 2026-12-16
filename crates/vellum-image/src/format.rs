@@ -186,6 +186,13 @@ pub struct ImageState {
     /// the file still loading in the background, if any
     #[serde(default)]
     pub loading: Option<String>,
+    /// for crash recovery only (see `ImageDocument::uid`); opening a file makes a new one
+    #[serde(default)]
+    #[ts(skip)]
+    pub uid: Option<u64>,
+    #[serde(default)]
+    #[ts(skip)]
+    pub contents_of: Option<crate::document::ContentsOf>,
 }
 
 /// the manifest and every raster it names
@@ -328,6 +335,8 @@ pub fn describe(doc: &ImageDocument) -> (ImageState, Vec<(String, Raster)>) {
         paths: doc.paths.clone(),
         next_id: doc.next_id,
         loading: doc.loading.clone(),
+        uid: Some(doc.uid),
+        contents_of: doc.contents_of,
     };
     (state, files)
 }
@@ -486,6 +495,10 @@ pub fn assemble(
     let highest = doc.all_layers().iter().map(|l| l.id.0).max().unwrap_or(0);
     doc.next_id = state.next_id.max(highest + 1);
     doc.loading = state.loading;
+    if let Some(uid) = state.uid {
+        doc.uid = uid;
+    }
+    doc.contents_of = state.contents_of;
     Ok(doc)
 }
 

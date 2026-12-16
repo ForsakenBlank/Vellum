@@ -450,7 +450,7 @@ impl ImageService {
         if let Some(inner) = known {
             return self.app().documents.info(&inner).map_err(failed);
         }
-        let (name, source, w, h, depth, color) = self.read(id, |d| {
+        let (name, source, w, h, depth, color, parent_uid) = self.read(id, |d| {
             let l = d.layer(layer).ok_or("That layer is gone.")?;
             let s = l
                 .smart()
@@ -462,10 +462,15 @@ impl ImageService {
                 s.height,
                 d.depth,
                 d.color.clone(),
+                d.uid,
             ))
         })??;
         let mut doc = ImageDocument::empty(format!("{name} contents"), w, h, depth);
         doc.color = color;
+        doc.contents_of = Some(crate::document::ContentsOf {
+            parent: parent_uid,
+            layer,
+        });
         let layer_id = doc.new_id();
         doc.layers
             .push(crate::document::Layer::pixels(layer_id, "Contents", source));
