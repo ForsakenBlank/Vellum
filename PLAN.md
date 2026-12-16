@@ -51,7 +51,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6e | Text tool and fonts | Done | Opus 5.5 | high | 0.6% | 37.8% |
 | 6f | Shapes, pen tools and paths | Done | Opus 5.5 | high | 0.6% | 38.4% |
 | 6g | Layer styles, PSD saving, export dialogs | Done | Sonnet 5.5 | high | 0.6% | 39% |
-| 7a | AI runtime and model manager | Not started | Opus 5.5 | high | 1% | 40% |
+| 7a | AI runtime and model manager | Done | Opus 5.5 | high | 1% | 40% |
 | 7b | Background remover | Not started | Opus 5.5 | high | 1.2% | 41.2% |
 | 7c | Click to select (SAM 2) | Not started | Opus 5.5 | high | 1% | 42.2% |
 | 7d | Batch background removal, AI selection extras | Not started | Sonnet 5.5 | high | 0.8% | 43% |
@@ -900,10 +900,12 @@ Notes from the review: every check passed before and after (`cargo fmt`, `clippy
 #### 7a: AI runtime and model manager
 
 **Done when:**
-- [ ] ONNX Runtime (`ort`) with DirectML, CUDA, CoreML and CPU, picked automatically
-- [ ] Model manager: download on first use with progress, checksum, a settings page with sizes and delete
-- [ ] `THIRD_PARTY_LICENSES.md` lists every model and whether its licence allows shipping
-- [ ] Out of GPU memory falls back to tiles, then the CPU, with a clear message
+- [x] ONNX Runtime (`ort`) with DirectML, CUDA, CoreML and CPU, picked automatically
+- [x] Model manager: download on first use with progress, checksum, a settings page with sizes and delete
+- [x] `THIRD_PARTY_LICENSES.md` lists every model and whether its licence allows shipping
+- [x] Out of GPU memory falls back to tiles, then the CPU, with a clear message
+
+Notes from 7a: ONNX Runtime is loaded from a library at run time (`ort` with `load-dynamic`), like FFmpeg, so step 18a must ship it: DirectML build on Windows, CoreML on macOS, CUDA as an extra download. `ort` is pinned to 2.0.0-rc.13 because later releases need Rust 1.92. Only the processor path was run for real (ONNX Runtime 1.32 from the Python wheel); CUDA, DirectML and Core ML were not, as no graphics card was available. Four models come from the `facefusion/models-3.0.0` mirror, which states no licence of its own: mirror every model to a host Vellum controls before release (see `THIRD_PARTY_LICENSES.md`). GFPGAN ships with a caution that needs a legal review. See `ARCHITECTURE.md` section 26.
 
 **Model:** Opus 5.5 · **Effort:** high
 

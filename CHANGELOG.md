@@ -4,6 +4,17 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7a: AI runtime and model manager (2026-12-16)
+
+Added
+
+- ONNX Runtime, found when Vellum starts (next to the app, in the app data folder, or a file you pick), so a missing library turns the AI tools off with a clear message instead of stopping the app. Models run on the best device this computer has: CUDA or DirectML on Windows, Core ML on a Mac, CUDA on Linux, and the processor everywhere. Settings can ask for one device; if it is not there, Vellum says so and uses the next best.
+- A registry of every model the AI tools need (background removal, click to select, object remover, upscale, face restore, face finding and landmarks, colourise, depth, text finding and reading), each with its source, size, checksum, licence and purpose.
+- Models download the first time a tool needs them, as jobs with progress and cancel. A stopped or broken download carries on from where it stopped, and every file is checked against its checksum before it is used.
+- Settings, AI: the device that runs models, the ONNX Runtime in use, and every model with its size, licence, and Download, Stop or Delete.
+- Big images are worked on in overlapping tiles that blend into each other, so no seams show. When the graphics card runs out of memory, Vellum tries again in smaller tiles, then on the processor, and a notification says what happened.
+- `THIRD_PARTY_LICENSES.md`: the licence of every model and of ONNX Runtime, and whether it can ship. CodeFormer, Depth Anything V2 Base and Large, BRIA RMBG, the InsightFace models and YOLOv8 face cannot, and each has a named replacement.
+
 ### Phase 6 review (2026-12-16)
 
 Fixed

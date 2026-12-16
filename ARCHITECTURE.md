@@ -31,7 +31,10 @@ Every section ends with the alternatives that were considered and why they lost,
  crates/vellum-image/         ImageService: image documents, layers, selections,
                               painting, the .vellum format (section 25)
          ▲
- crates/vellum-timeline, -audio, -ai,
+ crates/vellum-ai/            AiService: onnx runtime, the model registry and
+                              downloads, tiling and memory fallback (section 26)
+
+ crates/vellum-timeline, -audio,
         -capture, -vector, -automation   (stubs until their phase)
 ```
 
@@ -1029,3 +1032,62 @@ The p95 frames are the ones where the brush crosses into new display tiles. The 
 - Save for web: a picture over 4 megapixels is previewed in a 2048 pixel region, so zooming far out shows only that part; the file size is always the whole file's. Optimised pixels are shown as decoded, so a colour profile that was not embedded shows as sRGB.
 - Step 6g once saw the window under a software WebKitGTK leave the picture canvas stale after a shape was added, until something else repainted. The phase 6 review could not make it happen again: seven shapes in a row, each checked on the X screen itself a second later, all showed. The frame loop asks for tiles and draws again on every `image:changed`, so if it comes back the cause is likely the webview's presentation of the WebGL canvas, not the engine.
 - Export layers to files with trim cuts at the canvas edge, like Photoshop. Healing from a source point off the picture reads see through pixels and leaves dark marks.
+
+## 26. AI runtime and models
+
+Crate: `crates/vellum-ai`. Step 7a. The later phase 7 steps build their tools on it.
+
+```
+ AiService (service.rs) ── status ────────────── runtime.rs ── onnx runtime, loaded once per process
+      │               ── ensure / download ──── download.rs ── https, resume, sha256 as it streams
+      │               ── overview / delete ──── store.rs ── {data}/ai/models/{id}/, verified.json
+      │               ── run_with_fallback ──── fallback.rs ── whole, tiles, then the processor
+      ▼
+ registry.rs: every model, pinned url, size, sha256, licence, task
+ tiles.rs: tile plans and seamless stitching; tensor.rs: interleaved and planar pixels
+ provider.rs: which device (CUDA, DirectML, Core ML, processor) runs models
+```
+
+### Onnx runtime as a library found at run time
+
+The `ort` crate is built with `load-dynamic`, the same choice section 22 made for FFmpeg: the build needs no ONNX Runtime, and a missing or broken library turns the AI tools off with a message in Settings, AI, instead of stopping the app.
+
+- **Where it looks**, first match wins (`runtime::candidate_paths`): the file picked in settings (`ai.runtimePath`), `ORT_DYLIB_PATH`, next to the app, `../lib` and `../Frameworks` beside it (Linux packages, Mac bundles), `{data}/ai/runtime/`, then the system search path. Step 18a ships the right build per platform: DirectML on Windows, CoreML on macOS, and CUDA as an extra download.
+- **Once per process.** A library cannot be unloaded, so the first successful load is kept for good. A new path in settings takes effect after a restart, and the settings page says so.
+- **`ort` is pinned to 2.0.0-rc.13**, the last release that builds on the workspace's Rust 1.90. rc.14 and later need 1.92. It needs ONNX Runtime 1.17 or newer; the tests used 1.32.
+
+### Picking a device
+
+`provider::choose` is a pure function of the setting, the platform and the devices this ONNX Runtime build offers. Automatic prefers CUDA, then DirectML on Windows; Core ML on macOS; CUDA on Linux; and always falls back to the processor. A device the settings ask for but the computer lacks is replaced by the best one, with a note saying so.
+
+ONNX Runtime lists a device when it was built with it, not when it works (a CUDA build lists CUDA on a laptop with no NVIDIA card). So sessions on a graphics card are made with `error_on_failure`: a card that cannot start fails loudly, the fallback moves to the processor, and `Runtime::mark_broken` makes later models skip that card until restart.
+
+### Models
+
+- **The registry is code.** Each `ModelSpec` has an id (its folder name), a name and purpose in plain words, a `Task` so tools ask for "the background remover" rather than a name, one default per task, its files, its licence and its source page. A model can have several files, because some keep their weights beside the graph (SAM 2's `.onnx_data`) and those files must sit together under their original names.
+- **URLs pin a commit**, never `main`, so a file cannot change under its checksum. Sizes and hashes were read from the host's listing when the entry was added. Tests check every entry: https, pinned, a size, a 64 digit sha256, a plain file name, and a licence on the allowed list (MIT, Apache-2.0, BSD). `THIRD_PARTY_LICENSES.md` has the reasoning and the models that were left out.
+- **Download on first use.** A tool calls `ensure(id)`: the file to open, or the job that is downloading it. Inside its own job a tool calls `wait_for_model`, which waits for the download and passes a cancel on. Downloads are `Io` jobs, so they never hold up processor or graphics card work, and asking twice gives the same job.
+- **Verified, resumable downloads.** Bytes go to `name.part` and are hashed as they arrive. A cancelled or broken download keeps its part file; the next try hashes what is there and asks the server for the rest with a `Range` header, starting over if the server ignores it. The finished file must match both the size and the sha256, or it is deleted. A dropped connection is retried three times by the job queue; a wrong checksum is not, since the same URL would send the same bytes.
+- **Installed means verified.** `verified.json` is written once every file passed, listing names, sizes and hashes. A model is installed when that matches the registry and every file still has its size. The full hash runs once, after download, because hashing a gigabyte at every start would be slow. Changing a registry entry's hash makes the old copy stale, so it downloads again.
+- **The settings page** (Settings, AI) lists every registry model with its download size or size on disk, its licence, and Download, Resume, Stop or Delete, plus any folder no registry entry owns (from an older Vellum) so its space can be freed. It follows `ai:models` events.
+
+### Big images and running out of memory
+
+- **Tiles** (`tiles.rs`) are all the same size, so models with a fixed input (LaMa takes 512 by 512) can use them as they are; the last tile on each axis moves back to end at the edge. Each tile's weight ramps from 0 to 1 over the overlap on the sides that meet another tile and stays 1 on the image's edges. The stitcher adds weighted outputs and divides by the total weight, so uneven overlaps and scaled outputs (an upscaler's 4x) line up without seams. Overlap must be under half a tile.
+- **Fallback** (`fallback.rs`) is a list of attempts: the whole image on the chosen device, then tiles halving from a start size, then the same on the processor. Models that need the whole picture use `Tiling::Never` and go straight from the card to the processor. Running out of memory (spotted from each execution provider's wording, since ONNX Runtime has no error code for it) moves to the next attempt; a card that cannot start skips to the processor; anything else, or a cancel, stops. `AiService::run_with_fallback` picks the device, runs the plan, and when it had to fall back, sends a notification saying what happened in plain words. The same sentence comes back for the job's message.
+
+### Testing
+
+Unit tests cover the device choice, the registry rules, checksums, the store, every download path (resume, a server that ignores ranges, a dropped line, wrong size, wrong hash, cancel), the tiling maths (coverage, weights summing to one, identity and 2x stitching, seams) and the fallback order and messages. `tests/runtime.rs` runs a 188 byte model (`y = 2x + 1`) through a real ONNX Runtime, whole and tiled, and checks that a CUDA request on a processor only build falls back; it runs when `ORT_DYLIB_PATH` names a library, such as the one in the `onnxruntime` Python wheel, and passes with a note otherwise.
+
+### Alternatives considered
+
+- *Linking ONNX Runtime at build time (`ort`'s `download-binaries`).* Simplest for a developer, but the build then downloads from pyke's servers, one binary per target, and a library that fails to load takes the app down at start. It also fixes one execution provider set per build, while Windows wants DirectML and CUDA as options.
+- *Hashing every model at start.* Safest, but seconds of disk reading for a few gigabytes of models on every launch. A size check plus the marker catches truncation and registry changes. A file damaged in place without changing size is not caught; if a model then fails to load, delete it in Settings, AI and it downloads again.
+- *A session cache in the service.* Each tool knows best whether to keep its session (SAM 2's decoder runs on every hover, upscaling runs once), so 7a leaves that to the tools. Deleting a model whose session is open fails on Windows; the settings page then says to close the tool and try again.
+
+### Known limits
+
+- No real graphics card was available while building this, so CUDA, DirectML and Core ML sessions were not run; the processor path and the "card cannot start" path were, with ONNX Runtime 1.32.
+- A download cannot be interrupted while a read is blocked; cancel takes effect at the next chunk, and a stalled connection fails after 60 seconds.
+- Four models come from a mirror that states no licence of its own (see `THIRD_PARTY_LICENSES.md`, Hosting). They should move to a host Vellum controls before release.
