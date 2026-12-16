@@ -155,8 +155,11 @@ pub fn export_layers(
         let solo = alone(doc, *id)?;
         let layer = &solo.layers[0];
         let rect = if how.trim {
-            let b = crate::flatten::merged(&solo, solo.canvas().expand(512), solo.depth)?
-                .content_bounds();
+            // like photoshop, what hangs off the canvas (a layer moved past the edge, its
+            // shadow) is not exported
+            let b = crate::flatten::merged(&solo, solo.canvas(), solo.depth)?
+                .content_bounds()
+                .intersect(&solo.canvas());
             if b.is_empty() {
                 continue;
             }
@@ -578,6 +581,38 @@ mod tests {
         );
         let img = image::open(&files[0]).expect("open").to_rgba8();
         assert_eq!(img.dimensions(), (20, 20), "trimmed to the layer");
+    }
+
+    #[test]
+    fn trimmed_layers_stop_at_the_canvas_edge() {
+        let mut d = doc();
+        // the top layer hangs 10 pixels off the right edge
+        let top = d.layers.last_mut().expect("layer");
+        let mut r = Raster::rgba(Depth::U8);
+        r.update(IRect::new(50, 5, 20, 20), |_, _, p| {
+            p.copy_from_slice(&[0.0, 0.0, 1.0, 1.0])
+        });
+        top.content = Content::Pixels(r);
+        let dir = tempfile::tempdir().expect("dir");
+        let hw = env_parts();
+        let env = Env {
+            ffmpeg: None,
+            hardware: &hw,
+            allow_hardware: false,
+            output_folder: None,
+        };
+        let files = export_layers(
+            &d,
+            dir.path(),
+            &LayerExport::default(),
+            &env,
+            0.0,
+            &Go,
+            |_| {},
+        )
+        .expect("export");
+        let img = image::open(&files[0]).expect("open").to_rgba8();
+        assert_eq!(img.dimensions(), (10, 20), "cut at the canvas");
     }
 
     #[test]
