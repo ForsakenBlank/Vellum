@@ -263,3 +263,43 @@ fn saving_writes_a_file_through_a_temporary_name() {
     huge.layers.clear();
     assert!(psd_write::encode(&huge, false).is_err());
 }
+
+/// the info panel and thumbnails show the flattened picture through the media core's own
+/// reader, which once garbled 16 bit files
+#[test]
+fn the_media_core_previews_what_vellum_saves_at_every_depth() {
+    use vellum_media::picture::{DecodeOptions, decode};
+    let dir = tempfile::tempdir().expect("dir");
+    for (depth, ext) in [
+        (Depth::U8, "psd"),
+        (Depth::U16, "psd"),
+        (Depth::F32, "psd"),
+        (Depth::U16, "psb"),
+    ] {
+        let doc = sample(depth);
+        let path = dir.path().join(format!("{}.{ext}", depth.bits()));
+        psd_write::save(&doc, &path).expect("save");
+        let picture = decode(&path, DecodeOptions::default(), None).expect("decode");
+        let image = picture.first();
+        assert_eq!(image.dimensions(), (W, H));
+        let want = flatten::merged(&doc, doc.canvas(), doc.depth).expect("merge");
+        let want = want.read(doc.canvas());
+        let mut worst = 0_i32;
+        for (i, p) in image.pixels().enumerate() {
+            for k in 0..3 {
+                let mut v = want[i * 4 + k];
+                if depth == Depth::F32 {
+                    // 32 bit documents blend in linear light and the preview is srgb
+                    v = if v <= 0.003_130_8 {
+                        v * 12.92
+                    } else {
+                        1.055 * v.powf(1.0 / 2.4) - 0.055
+                    };
+                }
+                let v = (v.clamp(0.0, 1.0) * 255.0).round() as i32;
+                worst = worst.max((i32::from(p.0[k]) - v).abs());
+            }
+        }
+        assert!(worst <= 2, "{depth:?} {ext}: off by {worst}");
+    }
+}

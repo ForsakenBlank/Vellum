@@ -157,7 +157,7 @@ impl PictureFormat {
             "heic" | "heif" => Self::Heif,
             "jxl" => Self::Jxl,
             "svg" | "svgz" => Self::Svg,
-            "psd" => Self::Psd,
+            "psd" | "psb" => Self::Psd,
             _ => return None,
         })
     }
