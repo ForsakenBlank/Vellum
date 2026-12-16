@@ -478,6 +478,33 @@ impl Default for RenderSettings {
     }
 }
 
+/// which device runs the ai models. `Auto` picks the fastest one this computer has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AiProvider {
+    #[default]
+    Auto,
+    /// nvidia cards through cuda
+    Cuda,
+    /// any directx 12 card on windows
+    DirectMl,
+    /// apple silicon and macs through core ml
+    CoreMl,
+    /// the processor, slow but always there
+    Cpu,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiSettings {
+    pub provider: AiProvider,
+    /// the onnx runtime library to use instead of the one vellum finds itself. read at
+    /// start, so a change needs a restart.
+    pub runtime_path: Option<String>,
+}
+
 /// megabytes as people count them (1000 * 1000 bytes) or as windows counts them (1024 * 1024)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -791,6 +818,7 @@ pub struct AppSettings {
     pub media: MediaSettings,
     pub export: ExportSettings,
     pub render: RenderSettings,
+    pub ai: AiSettings,
 }
 
 impl SettingsSchema for AppSettings {
@@ -823,6 +851,14 @@ impl SettingsSchema for AppSettings {
             .is_some_and(|p| p.trim().is_empty())
         {
             self.render.display_profile = None;
+        }
+        if self
+            .ai
+            .runtime_path
+            .as_ref()
+            .is_some_and(|p| p.trim().is_empty())
+        {
+            self.ai.runtime_path = None;
         }
         shortcuts::sanitize(&mut self.shortcuts);
         self.layout.sanitize();

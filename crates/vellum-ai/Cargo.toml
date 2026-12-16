@@ -8,6 +8,21 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+vellum-core.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+# load-dynamic: onnx runtime is found at run time, like ffmpeg, so the build needs nothing
+# and a missing or broken library turns the ai tools off instead of stopping the app
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "load-dynamic", "directml", "cuda", "coreml", "tracing"] }
+sha2 = "0.10"
+ureq = "3"
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
