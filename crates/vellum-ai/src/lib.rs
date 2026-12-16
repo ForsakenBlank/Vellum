@@ -5,11 +5,14 @@
 pub mod checksum;
 pub mod download;
 pub mod error;
+pub mod fallback;
 pub mod provider;
 pub mod registry;
 pub mod runtime;
 pub mod service;
 pub mod store;
+pub mod tensor;
+pub mod tiles;
 
 pub use error::AiError;
 pub use provider::{AiProvider, Device};

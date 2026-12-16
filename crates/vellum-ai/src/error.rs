@@ -24,10 +24,14 @@ pub enum AiError {
         expected: u64,
         actual: u64,
     },
-    #[error("The download was cancelled.")]
+    #[error("Cancelled.")]
     Cancelled,
     #[error("{} ran out of memory.", .0.label())]
     OutOfMemory(Device),
+    #[error(
+        "There is not enough memory for this image, even in small pieces. Close other apps, or make the image smaller first."
+    )]
+    NotEnoughMemory,
     #[error("The AI model could not run: {0}")]
     Inference(String),
     #[error("{0}")]

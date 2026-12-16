@@ -14,9 +14,11 @@ use vellum_core::JobError;
 use vellum_core::app::AppServices;
 use vellum_core::events::{Event, EventBus};
 use vellum_core::jobs::{JobContext, JobId, JobQueue, JobSpec, JobState};
+use vellum_core::notifications::{NewNotification, NotificationCenter, NotificationLevel};
 
 use crate::download::{self, Fetcher, HttpFetcher};
 use crate::error::AiError;
+use crate::fallback::{self, Attempt, Fallback, Tiling};
 use crate::provider::AiProvider;
 use crate::registry::{self, MODELS, ModelSpec, Task};
 use crate::runtime::{self, Runtime, RuntimeStatus};
@@ -106,6 +108,7 @@ struct Inner {
     jobs: JobQueue,
     bus: EventBus,
     provider: ProviderFn,
+    notifications: Option<NotificationCenter>,
     /// model id to the job downloading it
     downloads: Mutex<HashMap<&'static str, JobId>>,
 }
@@ -134,6 +137,7 @@ impl AiService {
             app.jobs.clone(),
             app.bus.clone(),
             Arc::new(move || store.get().ai.provider),
+            Some(app.notifications.clone()),
         )
     }
 
@@ -144,6 +148,7 @@ impl AiService {
         jobs: JobQueue,
         bus: EventBus,
         provider: ProviderFn,
+        notifications: Option<NotificationCenter>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -153,6 +158,7 @@ impl AiService {
                 jobs,
                 bus,
                 provider,
+                notifications,
                 downloads: Mutex::new(HashMap::new()),
             }),
         }
@@ -261,6 +267,34 @@ impl AiService {
                 }
             }
         }
+    }
+
+    /// runs a model on an image of `width` by `height`, falling back to tiles and then the
+    /// processor when memory runs out. `run` gets each attempt in turn and does the work
+    /// (open a session on its device, run whole or tiled). when a fallback was needed the
+    /// user is told with a notification, and the returned `Fallback` carries the same
+    /// sentence for the job's message.
+    pub fn run_with_fallback<T>(
+        &self,
+        tool: &str,
+        width: u32,
+        height: u32,
+        tiling: Tiling,
+        run: impl FnMut(&Attempt) -> Result<T, AiError>,
+    ) -> Result<(T, Fallback), AiError> {
+        if !self.inner.runtime.is_loaded() {
+            return Err(AiError::RuntimeMissing);
+        }
+        let choice = self.inner.runtime.choose(self.provider());
+        let attempts = fallback::plan(choice.device, width, height, tiling);
+        let (value, fb) = fallback::run(&attempts, run)?;
+        if let Some(device) = fb.broken {
+            self.inner.runtime.mark_broken(device);
+        }
+        if let (Some(message), Some(centre)) = (&fb.message, &self.inner.notifications) {
+            centre.push(NewNotification::new(NotificationLevel::Info, tool).body(message.clone()));
+        }
+        Ok((value, fb))
     }
 
     /// starts downloading a model, or returns the job already doing it
@@ -391,6 +425,7 @@ mod tests {
             ),
             bus,
             Arc::new(|| AiProvider::Auto),
+            None,
         )
     }
 
