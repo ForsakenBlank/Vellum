@@ -22,6 +22,7 @@ export type SettingsSection =
   | "history"
   | "media"
   | "rendering"
+  | "ai"
   | "export"
   | "about";
 

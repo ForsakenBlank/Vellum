@@ -18,6 +18,7 @@ import { useSettings } from "../../state/settings";
 import { useUi, type SettingsSection } from "../../state/ui";
 import { sectionTitles, settingsCatalog, type SettingEntry } from "./catalog";
 import { FolderControl, MarginControl, PresetsEditor, TargetControl } from "./ExportSettings";
+import { AiDevice, AiModels, AiRuntime } from "./AiSettings";
 import { DisplayProfile, RenderDevice } from "./RenderSettings";
 import { ShortcutEditor } from "./ShortcutEditor";
 
@@ -172,6 +173,9 @@ function SearchResults({
   );
 }
 
+/** settings whose control needs the whole width, under the label */
+const fullWidth = new Set(["exportPresets", "aiModels"]);
+
 function Rows({
   entries,
   settings,
@@ -186,7 +190,7 @@ function Rows({
       {entries.map((entry) => (
         <div
           key={entry.id}
-          className={`flex gap-6 py-3.5 ${entry.id === "exportPresets" ? "flex-col gap-3" : "items-center"}`}
+          className={`flex gap-6 py-3.5 ${fullWidth.has(entry.id) ? "flex-col gap-3" : "items-center"}`}
         >
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <label htmlFor={`setting-${entry.id}`} className="text-sm font-medium">
@@ -458,6 +462,12 @@ function Control({ entry, settings }: { entry: SettingEntry; settings: AppSettin
       return <FolderControl />;
     case "exportPresets":
       return <PresetsEditor />;
+    case "aiDevice":
+      return <AiDevice id={id} />;
+    case "aiRuntime":
+      return <AiRuntime />;
+    case "aiModels":
+      return <AiModels />;
     default:
       return null;
   }

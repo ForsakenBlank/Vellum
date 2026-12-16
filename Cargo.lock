@@ -6240,6 +6240,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "vellum-ai",
  "vellum-core",
  "vellum-export",
  "vellum-gpu",

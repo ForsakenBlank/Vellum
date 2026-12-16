@@ -2569,6 +2569,10 @@
     }
   },
   "settings": {
+    "ai": {
+      "provider": "auto",
+      "runtimePath": null
+    },
     "appearance": {
       "accent": "#f2a93b",
       "compact": false,

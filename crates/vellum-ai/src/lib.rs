@@ -2,10 +2,16 @@
 //! big images and falling back when a device runs out of memory. see `ARCHITECTURE.md`
 //! section 26.
 
+pub mod checksum;
+pub mod download;
 pub mod error;
 pub mod provider;
+pub mod registry;
 pub mod runtime;
+pub mod service;
+pub mod store;
 
 pub use error::AiError;
 pub use provider::{AiProvider, Device};
 pub use runtime::{Runtime, RuntimeStatus};
+pub use service::{AiService, ModelReady, ModelsOverview};

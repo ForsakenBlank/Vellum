@@ -250,12 +250,10 @@ impl Runtime {
             Device::DirectMl => builder
                 // directml cannot run with memory patterns or in parallel
                 .with_memory_pattern(false)
-                .and_then(|b| b.with_parallel_execution(false))
-                .and_then(|b| {
-                    b.with_execution_providers([
-                        ep::DirectML::default().build().error_on_failure()
-                    ])
-                })
+                .map_err(|e| fail(e.to_string()))?
+                .with_parallel_execution(false)
+                .map_err(|e| fail(e.to_string()))?
+                .with_execution_providers([ep::DirectML::default().build().error_on_failure()])
                 .map_err(|e| fail(e.to_string()))?,
             Device::CoreMl => builder
                 .with_execution_providers([ep::CoreML::default().build().error_on_failure()])
@@ -300,7 +298,8 @@ mod tests {
 
     #[test]
     fn reads_the_version_from_the_build_string() {
-        let info = "ORT Build Info: git-branch=rel-1.22.0, git-commit-id=26250ae, build type=Release";
+        let info =
+            "ORT Build Info: git-branch=rel-1.22.0, git-commit-id=26250ae, build type=Release";
         assert_eq!(parse_version(info).as_deref(), Some("1.22.0"));
         assert_eq!(parse_version("no branch here"), None);
     }

@@ -25,6 +25,8 @@ import type { WebPreview } from "../bindings/WebPreview";
 import type { IRect } from "../bindings/IRect";
 import type { DocumentState } from "../bindings/DocumentState";
 import type { EngineStatus } from "../bindings/EngineStatus";
+import type { ModelsOverview } from "../bindings/ModelsOverview";
+import type { RuntimeStatus } from "../bindings/RuntimeStatus";
 import type { GifFramesView } from "../bindings/GifFramesView";
 import type { Histogram } from "../bindings/Histogram";
 import type { HistoryView } from "../bindings/HistoryView";
@@ -154,6 +156,12 @@ export const ipc = {
     invoke<ArrayBuffer>("view_frame", { document, view, evicted, reset }),
   closeView: (document: string) => invoke<null>("close_view", { document }),
   renderStatus: () => invoke<EngineStatus>("render_status"),
+
+  // ai runtime and models, apps/desktop/src/ai.rs
+  aiStatus: () => invoke<RuntimeStatus>("ai_status"),
+  aiModels: () => invoke<ModelsOverview>("ai_models"),
+  aiDownloadModel: (id: string) => invoke<JobId>("ai_download_model", { id }),
+  aiDeleteModel: (name: string) => invoke<number>("ai_delete_model", { name }),
 
   // the image editor, apps/desktop/src/image.rs
   imageNew: (spec: NewImage, window: string) => invoke<DocumentInfo>("image_new", { spec, window }),

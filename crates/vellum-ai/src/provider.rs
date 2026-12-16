@@ -140,13 +140,22 @@ mod tests {
     fn auto_picks_the_best_device_per_platform() {
         use Device::*;
         let all = [Cuda, DirectMl, CoreMl, Cpu];
-        assert_eq!(choose(AiProvider::Auto, Platform::Windows, &all).device, Cuda);
+        assert_eq!(
+            choose(AiProvider::Auto, Platform::Windows, &all).device,
+            Cuda
+        );
         assert_eq!(
             choose(AiProvider::Auto, Platform::Windows, &[DirectMl, Cpu]).device,
             DirectMl
         );
-        assert_eq!(choose(AiProvider::Auto, Platform::MacOs, &all).device, CoreMl);
-        assert_eq!(choose(AiProvider::Auto, Platform::Linux, &[Cpu]).device, Cpu);
+        assert_eq!(
+            choose(AiProvider::Auto, Platform::MacOs, &all).device,
+            CoreMl
+        );
+        assert_eq!(
+            choose(AiProvider::Auto, Platform::Linux, &[Cpu]).device,
+            Cpu
+        );
         // the cpu is always there even when onnx runtime lists nothing
         assert_eq!(choose(AiProvider::Auto, Platform::Linux, &[]).device, Cpu);
     }
@@ -156,8 +165,17 @@ mod tests {
         use Device::*;
         let windows = [Cuda, DirectMl, Cpu];
         let pick = choose(AiProvider::DirectMl, Platform::Windows, &windows);
-        assert_eq!(pick, Choice { device: DirectMl, note: None });
-        assert_eq!(choose(AiProvider::Cpu, Platform::Windows, &windows).device, Cpu);
+        assert_eq!(
+            pick,
+            Choice {
+                device: DirectMl,
+                note: None
+            }
+        );
+        assert_eq!(
+            choose(AiProvider::Cpu, Platform::Windows, &windows).device,
+            Cpu
+        );
     }
 
     #[test]
@@ -170,6 +188,9 @@ mod tests {
             note,
             "CUDA is not available on this computer, so Vellum uses DirectML."
         );
-        assert_eq!(choose(AiProvider::CoreMl, Platform::Linux, &[Cpu]).device, Cpu);
+        assert_eq!(
+            choose(AiProvider::CoreMl, Platform::Linux, &[Cpu]).device,
+            Cpu
+        );
     }
 }

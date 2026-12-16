@@ -9,6 +9,7 @@ import type { ImageChanged } from "../bindings/ImageChanged";
 import type { JobEvent } from "../bindings/JobEvent";
 import type { Keymap } from "../bindings/Keymap";
 import type { MediaAsset } from "../bindings/MediaAsset";
+import type { ModelsOverview } from "../bindings/ModelsOverview";
 import type { MediaCapabilities } from "../bindings/MediaCapabilities";
 import type { NotificationsChanged } from "../bindings/NotificationsChanged";
 import type { RecentFiles } from "../bindings/RecentFiles";
@@ -31,6 +32,7 @@ export interface RustEvents {
   "media:asset": MediaAsset;
   "media:capabilities": MediaCapabilities;
   "image:changed": ImageChanged;
+  "ai:models": ModelsOverview;
 }
 
 /** events the ui sends to rust. rust only accepts the ones it registered. */

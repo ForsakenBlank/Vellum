@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tauri::{AppHandle, Manager};
+use vellum_ai::AiService;
 use vellum_core::app::{AppPaths, AppServices};
 use vellum_core::ui::UiReady;
 use vellum_export::service::QuickTools;
@@ -19,6 +20,7 @@ pub struct AppState {
     pub tools: QuickTools,
     pub renderer: Renderer,
     pub images: ImageService,
+    pub ai: AiService,
     pub settings_path: PathBuf,
     next_window: AtomicU64,
 }
@@ -59,12 +61,14 @@ impl AppState {
         let images = ImageService::start(&services, &media, renderer.hub_slot(), display);
         let reopen = images.clone();
         renderer.on_display_change(move || reopen.reopen_views());
+        let ai = AiService::start(&services);
         Ok(Self {
             services,
             media,
             tools,
             renderer,
             images,
+            ai,
             settings_path,
             next_window: AtomicU64::new(1),
         })

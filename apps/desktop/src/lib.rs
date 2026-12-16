@@ -2,6 +2,7 @@
 //! exposes ipc commands and manages windows. the real work lives in the `vellum-*` crates
 //! so it can also run from the cli and in tests without a window.
 
+mod ai;
 mod bridge;
 mod image;
 mod ipc;
@@ -88,6 +89,10 @@ pub fn run() {
             ipc::strip_metadata,
             ipc::media_cache_stats,
             ipc::clean_media_cache,
+            ai::ai_status,
+            ai::ai_models,
+            ai::ai_download_model,
+            ai::ai_delete_model,
             render::open_view,
             render::view_frame,
             render::close_view,

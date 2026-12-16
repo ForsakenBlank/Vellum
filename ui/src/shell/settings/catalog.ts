@@ -17,11 +17,35 @@ export const sectionTitles: Record<SettingsSection, string> = {
   history: "Undo history",
   media: "Media and cache",
   rendering: "Graphics and display",
+  ai: "AI",
   export: "Export and quick tools",
   about: "About",
 };
 
 export const settingsCatalog: SettingEntry[] = [
+  {
+    id: "aiDevice",
+    section: "ai",
+    label: "Run AI models on",
+    description:
+      "Automatic picks the fastest device this computer has. If the one you pick cannot start, Vellum says so and uses the next best.",
+    keywords: "gpu cuda directml coreml cpu onnx provider accelerator",
+  },
+  {
+    id: "aiRuntime",
+    section: "ai",
+    label: "ONNX Runtime",
+    description:
+      "The library that runs the AI models. Vellum finds it itself; pick another file only if you were asked to.",
+    keywords: "onnxruntime dll so dylib library path",
+  },
+  {
+    id: "aiModels",
+    section: "ai",
+    label: "Models",
+    description: "The AI models on this computer, how much space each takes, and their licences.",
+    keywords: "download delete space disk background remover upscale sam lama ocr depth",
+  },
   {
     id: "useGpu",
     section: "rendering",

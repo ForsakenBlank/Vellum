@@ -27,6 +27,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 vellum-core.workspace = true
+vellum-ai.workspace = true
 vellum-media.workspace = true
 vellum-export.workspace = true
 vellum-gpu.workspace = true

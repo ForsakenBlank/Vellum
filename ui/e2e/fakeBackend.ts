@@ -1374,6 +1374,40 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     fake.outputs.push({ kind, ...args });
     return nextOutputJob++;
   };
+  // two models, one on disk and one not, in the shape of rust's ModelsOverview
+  const aiModels: Json[] = [
+    {
+      id: "birefnet-lite",
+      name: "BiRefNet Lite",
+      purpose: "Removes backgrounds.",
+      task: "removeBackground",
+      licence: "MIT",
+      licenceUrl: "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+      source: "",
+      downloadBytes: 224005088,
+      diskBytes: 224005088,
+      state: { state: "installed" },
+    },
+    {
+      id: "lama",
+      name: "LaMa",
+      purpose: "Fills in what you paint over.",
+      task: "removeObject",
+      licence: "Apache-2.0",
+      licenceUrl: "https://github.com/advimman/lama/blob/main/LICENSE",
+      source: "",
+      downloadBytes: 208044816,
+      diskBytes: 0,
+      state: { state: "notInstalled" },
+    },
+  ];
+  const aiOverview = () => ({
+    models: structuredClone(aiModels),
+    unknown: [],
+    folder: "/fake/ai/models",
+    diskBytes: aiModels.reduce((sum, m) => sum + Number(m.diskBytes), 0),
+  });
+
   const handlers: Record<string, (args: Json) => unknown> = {
     app_info: () => ({ version: "0.1.0", settingsPath: "/fake/settings.json", os: "linux" }),
     get_settings: () => state.settings,
@@ -1598,6 +1632,33 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     media_filmstrip: (args) => noPreview(args, "filmstrip"),
     media_waveform: (args) => noPreview(args, "waveform"),
     waveform_overview: () => null,
+    ai_status: () => ({
+      loaded: true,
+      library: "/fake/libonnxruntime.so",
+      version: "1.22.0",
+      devices: ["cuda", "cpu"],
+      active: state.settings.ai && (state.settings.ai as Json).provider === "cpu" ? "cpu" : "cuda",
+      note: null,
+    }),
+    ai_models: () => aiOverview(),
+    ai_download_model: (args) => {
+      const model = aiModels.find((m) => m.id === args.id);
+      if (!model) throw new Error(`There is no AI model called "${String(args.id)}".`);
+      model.state = { state: "installed" };
+      model.diskBytes = model.downloadBytes;
+      emit("ai:models", aiOverview());
+      return 0;
+    },
+    ai_delete_model: (args) => {
+      const model = aiModels.find((m) => m.id === args.name);
+      const freed = model?.diskBytes ?? 0;
+      if (model) {
+        model.state = { state: "notInstalled" };
+        model.diskBytes = 0;
+      }
+      emit("ai:models", aiOverview());
+      return freed;
+    },
     media_cache_stats: () => ({ bytes: 0, entries: 0, limitBytes: 2048 * 1024 * 1024, path: "" }),
     clean_media_cache: () => ({ bytes: 0, entries: 0, limitBytes: 2048 * 1024 * 1024, path: "" }),
     "plugin:event|listen": (args) => {
