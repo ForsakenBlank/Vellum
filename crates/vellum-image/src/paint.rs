@@ -532,7 +532,8 @@ impl Stroke {
         };
         Ok(Self {
             smoother: Smoother::new(settings.smoothing, settings.size),
-            rng: Rng(u64::from(settings.seed.max(1)) * 0x9E37_79B9_7F4A_7C15),
+            // an odd multiplier keeps every seed but zero away from zero, which xorshift never leaves
+            rng: Rng(u64::from(settings.seed.max(1)).wrapping_mul(0x9E37_79B9_7F4A_7C15)),
             coverage: Raster::gray(Depth::F32, 0.0),
             cap: Raster::gray(Depth::U16, 0.0),
             result: base.clone(),
@@ -1339,6 +1340,20 @@ mod tests {
         assert!((v - 0.5).abs() < 0.01, "{v}");
         // outside the brush nothing changed
         assert_eq!(s.result().get(100, 10, 0), 1.0);
+    }
+
+    #[test]
+    fn any_seed_starts_a_stroke() {
+        // the window picks a random seed per stroke; large ones once overflowed
+        for seed in [0, 1, 2, 987_654_321, u32::MAX] {
+            let settings = BrushSettings {
+                seed,
+                scatter: 1.0,
+                ..Default::default()
+            };
+            let mut s = Stroke::new(&doc(), settings).unwrap();
+            s.add(&line(20.0, 180.0, 50.0));
+        }
     }
 
     #[test]
