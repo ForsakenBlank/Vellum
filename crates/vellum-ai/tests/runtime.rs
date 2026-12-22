@@ -112,3 +112,25 @@ fn a_card_that_cannot_start_falls_back_to_the_processor() {
     );
     assert_eq!(out.len(), pixels.len());
 }
+
+/// a tiny model with birefnet's input, output and normalisation that calls bright pixels
+/// the subject
+#[test]
+fn finds_the_subject_through_a_real_session() {
+    let Some(rt) = runtime() else { return };
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/bright_is_subject.onnx");
+    let draw = |w: u32, h: u32| -> Vec<f32> {
+        assert_eq!((w, h), (64, 64), "the model says what size it wants");
+        (0..w * h)
+            .flat_map(|i| [if i % w < 20 { 1.0f32 } else { 0.0 }; 3])
+            .collect()
+    };
+    let matte =
+        vellum_ai::background::find_with(&rt, &model, Device::Cpu, &draw, &|| false).unwrap();
+    assert_eq!((matte.width, matte.height), (64, 64));
+    assert!(matte.data[5] > 0.99, "{}", matte.data[5]);
+    assert!(matte.data[40] < 0.01, "{}", matte.data[40]);
+
+    let stopped = vellum_ai::background::find_with(&rt, &model, Device::Cpu, &draw, &|| true);
+    assert_eq!(stopped.err(), Some(AiError::Cancelled));
+}

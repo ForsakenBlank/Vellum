@@ -244,17 +244,28 @@ impl AiService {
         self.download(id).map(ModelReady::Downloading)
     }
 
-    /// like `ensure`, from inside another job: waits for the download, passing on cancel,
-    /// and returns the file to open
+    /// like `ensure`, from inside another job: waits for the download, showing its progress
+    /// as the job's own, and returns the file to open. cancelling the job also stops a
+    /// download it started; the next one carries on from there.
     pub fn wait_for_model(&self, id: &str, ctx: &JobContext) -> Result<PathBuf, JobError> {
+        let mine = registry::find(id)
+            .is_some_and(|spec| !self.inner.downloads.lock().contains_key(spec.id));
         loop {
             match self.ensure(id)? {
                 ModelReady::Ready(path) => return Ok(path),
                 ModelReady::Downloading(job) => {
                     let name = registry::find(id).map_or(id, |s| s.name);
-                    ctx.set_message(format!("Downloading {name}"));
-                    ctx.checkpoint()?;
+                    ctx.set_message(format!("Downloading {name}, only this once"));
+                    if let Err(stop) = ctx.checkpoint() {
+                        if mine {
+                            let _ = self.inner.jobs.cancel(job);
+                        }
+                        return Err(stop);
+                    }
                     let done = self.inner.jobs.wait(job, Duration::from_millis(250));
+                    if let Some(progress) = self.inner.jobs.snapshot(job).and_then(|s| s.progress) {
+                        ctx.set_progress(progress);
+                    }
                     match done.map(|s| (s.state, s.error)) {
                         None | Some((JobState::Completed, _)) => {}
                         Some((JobState::Cancelled, _)) => return Err(JobError::Cancelled),

@@ -2,6 +2,7 @@
 //! big images and falling back when a device runs out of memory. see `ARCHITECTURE.md`
 //! section 26.
 
+pub mod background;
 pub mod checksum;
 pub mod download;
 pub mod error;
@@ -14,6 +15,7 @@ pub mod store;
 pub mod tensor;
 pub mod tiles;
 
+pub use background::{CutoutQuality, Matte, SubjectFinder};
 pub use error::AiError;
 pub use provider::{AiProvider, Device};
 pub use runtime::{Runtime, RuntimeStatus};
