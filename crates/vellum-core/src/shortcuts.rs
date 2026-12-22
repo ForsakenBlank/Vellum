@@ -316,6 +316,7 @@ const VELLUM: Table = &[
     ("image.auto_contrast", &["Ctrl+Alt+Shift+L"]),
     ("image.auto_color", &["Ctrl+Shift+B"]),
     ("image.camera_raw", &["Ctrl+Shift+A"]),
+    ("image.remove_background", &["Ctrl+Shift+K"]),
     ("image.liquify", &["Ctrl+Shift+X"]),
     ("image.save_for_web", &["Ctrl+Alt+Shift+S"]),
     ("image.content_aware_fill", &["Shift+F5"]),

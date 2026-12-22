@@ -29,11 +29,7 @@ fn place_above(doc: &mut ImageDocument, mut layer: Layer, mask_from_selection: b
     if mask_from_selection && let Some(sel) = &doc.selection {
         let mut raster = sel.to_depth(doc.depth);
         raster.set_fill(0.0);
-        layer.mask = Some(LayerMask {
-            raster,
-            enabled: true,
-            linked: true,
-        });
+        layer.mask = Some(LayerMask::new(raster));
     }
     let id = layer.id;
     let (parent, index) = match doc.active.and_then(|a| doc.locate(a)) {
@@ -350,6 +346,7 @@ impl Edit for ConvertToSmart {
         let object = SmartObject::new(source, b.w, b.h, [b.x as f32, b.y as f32]);
         let target = doc.layer_mut(id).ok_or("That layer is gone.")?;
         target.content = Content::Smart(Box::new(object));
+        crate::cutout::same_look(&layer, target);
         Ok(())
     }
 }
@@ -495,6 +492,7 @@ impl Edit for Rasterize {
         let pixels = render_alone(doc, &layer)?;
         let target = doc.layer_mut(id).ok_or("That layer is gone.")?;
         target.content = Content::Pixels(pixels);
+        crate::cutout::same_look(&layer, target);
         Ok(())
     }
 }

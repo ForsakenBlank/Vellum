@@ -298,8 +298,8 @@ app_commands! {
     GifTools = "tool.gif_tools", "Quick tools", "GIF tools",
         "Edit a GIF frame by frame, make it smaller, split it into pictures or turn it into a video.",
         |ctx| { ui(ctx, "tool.gif_tools") }
-    RemoveBackground = "tool.remove_background", "Quick tools", "Remove background",
-        "Cut the subject out of a photo.",
+    RemoveBackground = "tool.remove_background", "Quick tools", "Remove background from a photo",
+        "Pick a photo and cut out its subject.",
         |ctx| { ui(ctx, "tool.remove_background") }
     Convert = "tool.convert", "Quick tools", "Convert",
         "Change a file to another format.",
@@ -605,6 +605,9 @@ app_commands! {
     CameraRaw = "image.camera_raw", "Filter", "Camera Raw",
         "Develop the photo: white balance, tone, colour, detail, optics and effects.",
         |ctx| { ui(ctx, "image.camera_raw") }
+    RemoveLayerBackground = "image.remove_background", "Image", "Remove background",
+        "Find the subject of the current layer and mask the rest, then touch it up.",
+        |ctx| { ui(ctx, "image.remove_background") }
     Adjustments = "image.adjustments", "Image", "Adjustments",
         "Add an adjustment layer: curves, levels, hue and saturation and more.",
         |ctx| { ui(ctx, "image.adjustments") }

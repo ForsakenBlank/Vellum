@@ -47,6 +47,7 @@ fn sample(depth: Depth) -> ImageDocument {
         raster: mask,
         enabled: true,
         linked: true,
+        cutout: None,
     });
     let mut clipped = layer(
         &mut doc,

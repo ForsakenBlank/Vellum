@@ -470,6 +470,15 @@ fn pixel_layers(layer: &Layer, out: &mut Vec<Part>) {
         out.push(Part::Pixels(layer.id));
         if layer.mask.as_ref().is_some_and(|m| m.linked) {
             out.push(Part::Mask(layer.id));
+            // a cutout's colours and shadow go where its mask and pixels go
+            if let Some(c) = layer.mask.as_ref().and_then(|m| m.cutout.as_deref()) {
+                if c.colors.is_some() {
+                    out.push(Part::EdgeColors(layer.id));
+                }
+                if c.shadow.is_some() {
+                    out.push(Part::KeptShadow(layer.id));
+                }
+            }
         }
     }
     for c in layer.children() {
@@ -530,6 +539,9 @@ pub fn start_box(doc: &ImageDocument, target: TransformTarget) -> Result<IRect, 
             .unwrap_or(IRect::EMPTY));
     }
     for p in &plan.parts {
+        if matches!(p, Part::EdgeColors(_) | Part::KeptShadow(_)) {
+            continue;
+        }
         out = out.union(
             &paint::part_raster(doc, p)
                 .map(Raster::content_bounds)
@@ -563,7 +575,9 @@ pub fn prepare(
         let base = paint::raster_for(doc, &part)?;
         let spec = match part {
             // outlines and masks never need more than smooth edges
-            Part::Selection | Part::Mask(_) if spec.interpolation == Interpolation::Bicubic => {
+            Part::Selection | Part::Mask(_) | Part::KeptShadow(_)
+                if spec.interpolation == Interpolation::Bicubic =>
+            {
                 TransformSpec {
                     interpolation: Interpolation::Bilinear,
                     ..spec.clone()
@@ -618,12 +632,41 @@ impl Edit for Transform {
             Some(p) => p,
             None => prepare(doc, self.target, &self.spec)?,
         };
+        // the mask itself starts afresh from here: what was found and painted before the
+        // transform no longer lines up with it
+        let steps: Vec<_> = crate::cutout::in_step(doc)
+            .into_iter()
+            .map(|(id, _, pixels)| {
+                let whole = parts.iter().any(|(p, ..)| *p == Part::EdgeColors(id));
+                (id, false, pixels && whole)
+            })
+            .collect();
+        // a mask turned on its own leaves the colours and shadow found for it behind
+        let alone: Vec<LayerId> = steps
+            .iter()
+            .map(|s| s.0)
+            .filter(|id| {
+                parts.iter().any(|(p, ..)| *p == Part::Mask(*id))
+                    && plan(doc, self.target).is_ok_and(|p| !p.parts.contains(&Part::Pixels(*id)))
+            })
+            .collect();
+        for id in alone {
+            if let Some(c) = doc
+                .layer_mut(id)
+                .and_then(|l| l.mask.as_mut())
+                .and_then(|m| m.cutout.as_deref_mut())
+            {
+                c.colors = None;
+                c.shadow = None;
+            }
+        }
         for (part, _, result) in parts {
             paint::set_part(doc, &part, result);
         }
         if self.target != TransformTarget::Selection {
             self.vectors(doc)?;
         }
+        crate::cutout::settle(doc, &steps);
         Ok(())
     }
 }

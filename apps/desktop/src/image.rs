@@ -5,10 +5,12 @@
 use std::path::PathBuf;
 
 use tauri::State;
+use vellum_ai::CutoutQuality;
 use vellum_core::command::CommandRecord;
 use vellum_core::documents::DocumentInfo;
 use vellum_core::jobs::JobId;
 use vellum_gpu::IRect;
+use vellum_image::cutout::{CutoutBrush, CutoutSettings};
 use vellum_image::document::LayerId;
 use vellum_image::export::ExportOptions;
 use vellum_image::fonts::{FontFamily, GoogleFont};
@@ -87,6 +89,48 @@ pub async fn image_stroke_cancel(state: State<'_, AppState>, document: String) -
     off_main(&state, move |images| {
         images.cancel_stroke(&document);
         Ok(())
+    })
+    .await
+}
+
+/// finds a layer's subject and masks the rest, as a job
+#[tauri::command]
+pub async fn image_remove_background(
+    state: State<'_, AppState>,
+    document: String,
+    layer: Option<LayerId>,
+    quality: CutoutQuality,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.remove_background(&document, layer, quality)
+    })
+    .await
+}
+
+/// changes a cutout's edge, colours, new background or shadow
+#[tauri::command]
+pub async fn image_cutout_set(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    settings: CutoutSettings,
+) -> IpcResult<()> {
+    off_main(&state, move |images| {
+        images.set_cutout(&document, layer, settings)
+    })
+    .await
+}
+
+/// starts a stroke of the keep or erase brush; `image_stroke` and the rest carry on
+#[tauri::command]
+pub async fn image_cutout_stroke_begin(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    brush: CutoutBrush,
+) -> IpcResult<()> {
+    off_main(&state, move |images| {
+        images.begin_cutout_stroke(&document, layer, brush)
     })
     .await
 }

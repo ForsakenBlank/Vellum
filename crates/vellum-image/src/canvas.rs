@@ -29,7 +29,7 @@ fn each_raster(
                 f(r, false)?;
             }
             if let Some(m) = &mut l.mask {
-                f(&mut m.raster, true)?;
+                m.each_raster(&mut *f)?;
             }
             if let Some(children) = l.children_mut() {
                 walk(children, f)?;
@@ -155,6 +155,7 @@ pub struct OrientCanvas {
 
 impl Edit for OrientCanvas {
     const KIND: &'static str = "image.canvas.orient";
+    const MOVES_CANVAS: bool = true;
     const TITLE: &'static str = "Flip or rotate canvas";
     const DESCRIPTION: &'static str = "Flip the whole picture or turn it by a quarter or a half.";
     fn name(&self) -> String {
@@ -248,15 +249,20 @@ impl Edit for OrientLayer {
             if let Some(mask) = &mut l.mask
                 && mask.linked
             {
-                mask.raster = remap(&mask.raster, m);
+                let _ = mask.each_raster(|r, _| {
+                    *r = remap(r, m);
+                    Ok(())
+                });
             }
             for c in l.children_mut().into_iter().flatten() {
                 walk(c, m);
             }
         }
+        let steps = crate::cutout::in_step(doc);
         if let Some(l) = doc.layer_mut(id) {
             walk(l, m);
         }
+        crate::cutout::settle_linked(doc, &steps);
         Ok(())
     }
 }
@@ -330,6 +336,7 @@ fn middle() -> [f32; 2] {
 
 impl Edit for CanvasSize {
     const KIND: &'static str = "image.canvas.size";
+    const MOVES_CANVAS: bool = true;
     const TITLE: &'static str = "Canvas size";
     const DESCRIPTION: &'static str =
         "Add or take away canvas around the picture without scaling it.";
@@ -414,6 +421,7 @@ fn transform_all(
 
 impl Edit for ImageSize {
     const KIND: &'static str = "image.image.size";
+    const MOVES_CANVAS: bool = true;
     const TITLE: &'static str = "Image size";
     const DESCRIPTION: &'static str = "Scale the whole picture to a new size.";
     fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
@@ -485,6 +493,7 @@ impl Crop {
 
 impl Edit for Crop {
     const KIND: &'static str = "image.crop";
+    const MOVES_CANVAS: bool = true;
     const TITLE: &'static str = "Crop";
     const DESCRIPTION: &'static str =
         "Cut the picture down to a box, straightening it or fixing its perspective on the way.";

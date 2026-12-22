@@ -84,6 +84,8 @@ pub struct PreviewRequest {
     pub text: Option<TypePreview>,
     /// a layer style dialog's live preview
     pub style: Option<compose::StylePreview>,
+    /// how the remove background mode shows its layer
+    pub cutout: Option<compose::CutoutPreview>,
 }
 
 /// text the type tool is typing, drawn in place of the layer it edits (or as a new layer
@@ -109,6 +111,8 @@ pub struct TransformRequest {
 struct LiveStroke {
     stroke: Stroke,
     base: Raster,
+    /// set for the keep and erase brushes of remove background
+    cutout: Option<(LayerId, crate::cutout::CutoutBrush)>,
 }
 
 #[derive(Default)]
@@ -131,6 +135,8 @@ struct Inner {
     untitled: Mutex<u32>,
     /// open "edit contents" documents, by their id: where saving them sends the pixels
     contents: Mutex<HashMap<String, ContentsLink>>,
+    /// finds subjects for remove background, once the ai tools have started
+    finder: Mutex<Option<Arc<dyn vellum_ai::SubjectFinder>>>,
 }
 
 /// the smart object an "edit contents" document came from
@@ -171,6 +177,7 @@ impl ImageService {
                 live: Mutex::default(),
                 untitled: Mutex::new(0),
                 contents: Mutex::default(),
+                finder: Mutex::default(),
             }),
         };
         let opener = service.clone();
@@ -632,7 +639,11 @@ impl ImageService {
         let mut live = self.inner.live.lock();
         let l = live.entry(id.to_owned()).or_default();
         l.preview.replace = Some((stroke.part.clone(), base.clone()));
-        l.stroke = Some(LiveStroke { stroke, base });
+        l.stroke = Some(LiveStroke {
+            stroke,
+            base,
+            cutout: None,
+        });
         Ok(())
     }
 
@@ -663,6 +674,8 @@ impl ImageService {
         live.stroke.finish();
         let result = if live.stroke.points().is_empty() {
             Ok(())
+        } else if let Some((layer, brush)) = live.cutout {
+            self.end_cutout_stroke(id, layer, brush, live)
         } else {
             let cmd = PaintStroke::from_stroke(&live.stroke, live.base);
             self.app()
@@ -704,6 +717,9 @@ impl ImageService {
             })
             .ok()
         });
+        if request.cutout.is_none() {
+            crate::cutout::forget_picture();
+        }
         {
             let mut live = self.inner.live.lock();
             let l = live.entry(id.to_owned()).or_default();
@@ -713,6 +729,7 @@ impl ImageService {
             l.preview.filter = request.filter;
             l.preview.text = text;
             l.preview.style = request.style;
+            l.preview.cutout = request.cutout;
         }
         self.refresh(id);
     }
@@ -858,6 +875,7 @@ impl ImageService {
     }
 }
 
+pub mod cutout;
 pub mod tools;
 pub use tools::{FontPreview, NodeCatalogue};
 

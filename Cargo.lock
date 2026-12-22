@@ -6309,6 +6309,7 @@ dependencies = [
  "ts-rs",
  "ttf-parser",
  "ureq",
+ "vellum-ai",
  "vellum-core",
  "vellum-export",
  "vellum-gpu",

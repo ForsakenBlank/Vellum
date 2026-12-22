@@ -10,6 +10,7 @@ pub mod adjustments;
 pub mod canvas;
 pub mod commands;
 pub mod compose;
+pub mod cutout;
 pub mod document;
 pub mod export;
 pub mod fills;

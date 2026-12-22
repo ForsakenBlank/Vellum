@@ -39,6 +39,10 @@ pub enum Part {
     Selection,
     /// a smart object's filter mask
     FilterMask(LayerId),
+    /// the colours a cutout draws along its edge
+    EdgeColors(LayerId),
+    /// the shadow a cutout keeps
+    KeptShadow(LayerId),
 }
 
 /// temporary changes shown while a tool is in use, never stored in the document
@@ -60,6 +64,38 @@ pub struct Preview {
     pub text: Option<TextPreview>,
     /// a layer style dialog open on a layer: its settings drawn in place of the stored style
     pub style: Option<StylePreview>,
+    /// the remove background mode open on a layer
+    pub cutout: Option<CutoutPreview>,
+}
+
+/// how the remove background mode shows the layer it works on
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize, ts_rs::TS,
+)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CutoutView {
+    /// the whole layer, with what is removed tinted red
+    #[default]
+    Overlay,
+    /// the subject on nothing, which the viewport draws as a checkerboard
+    Checkerboard,
+    /// the subject on a flat colour
+    Color,
+    /// the layer as it was
+    Original,
+    /// the whole document as it is, new background included
+    Result,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CutoutPreview {
+    pub layer: LayerId,
+    pub view: CutoutView,
+    /// straight srgb, for the colour view
+    pub color: [f32; 3],
 }
 
 /// a layer style shown on a layer before the dialog applies it
@@ -295,6 +331,7 @@ impl Builder<'_> {
                 self.source(RasterSource::new(pixels.clone()).shifted(dx, dy))
             }
         };
+        let node = self.edge_colors(layer, node);
         let node = match &self.preview.mesh {
             Some((id, mesh)) if *id == layer.id => {
                 let n = mesh.node().input(0, node);
@@ -316,6 +353,66 @@ impl Builder<'_> {
             }
         }
         Some(node)
+    }
+
+    /// a cutout's clean colours over the edge of the layer's own. they were taken from the
+    /// pixels as they are, so they stay away while something is changing those.
+    fn edge_colors(&mut self, layer: &Layer, node: NodeId) -> NodeId {
+        let id = layer.id;
+        let changing = self.replaced(&Part::Pixels(id)).is_some()
+            || self.preview.mesh.as_ref().is_some_and(|(l, _)| *l == id)
+            || self.preview.filter.as_ref().is_some_and(|f| f.layer == id)
+            || self
+                .preview
+                .text
+                .as_ref()
+                .is_some_and(|t| t.layer == Some(id));
+        let colors = layer
+            .mask
+            .as_ref()
+            .filter(|m| m.enabled && !changing)
+            .and_then(|m| m.cutout.as_deref())
+            .and_then(|c| c.live_colors(layer))
+            .cloned();
+        let Some(colors) = colors else {
+            return node;
+        };
+        let (dx, dy) = self.shift(id);
+        let c = self.source(RasterSource::new(colors).shifted(dx, dy));
+        self.blend(Some(node), c, BlendMode::Normal, 1.0, 1.0, None)
+    }
+
+    /// the shadow a cutout keeps, laid on what is below the layer
+    fn kept_shadow(&mut self, layer: &Layer, backdrop: Option<NodeId>) -> Option<NodeId> {
+        let Some((shadow, strength)) = layer
+            .mask
+            .as_ref()
+            .filter(|m| m.enabled)
+            .and_then(|m| m.cutout.as_deref())
+            .and_then(|c| c.live_shadow())
+        else {
+            return backdrop;
+        };
+        let raster = shadow.clone();
+        let linked = layer.mask.as_ref().is_some_and(|m| m.linked);
+        let (dx, dy) = if linked { self.shift(layer.id) } else { (0, 0) };
+        let mut m = self.source(RasterSource::new(raster).shifted(dx, dy));
+        if let Some(t) = self.transforming(&Part::KeptShadow(layer.id)).cloned()
+            && let Ok(moved) = crate::transform::gray_node(&mut self.g, m, 0.0, &t.spec)
+        {
+            m = moved;
+        }
+        let black = self
+            .g
+            .add(Node::of(nodes::SolidNode).param("color", [0.0, 0.0, 0.0, 1.0]));
+        let dark = self.g.add(
+            Node::of(nodes::MaskNode)
+                .param("outside", 0.0)
+                .input(0, black)
+                .input(1, m),
+        );
+        let opacity = layer.opacity * strength;
+        Some(self.blend(backdrop, dark, BlendMode::Normal, opacity, 1.0, None))
     }
 
     /// a smart object: its pixels placed by its transform, then each smart filter, then
@@ -520,6 +617,65 @@ impl Builder<'_> {
         self.g.add(node)
     }
 
+    /// the layer being cut out on its own, as the remove background mode shows it
+    fn cutout_view(&mut self, layer: &Layer, shown: &CutoutPreview) -> NodeId {
+        let node = match shown.view {
+            CutoutView::Original | CutoutView::Overlay => {
+                let whole = self.stack(&[crate::cutout::bare(layer)], None);
+                match layer
+                    .mask
+                    .as_ref()
+                    .filter(|_| shown.view == CutoutView::Overlay)
+                {
+                    Some(mask) => {
+                        let raster = self
+                            .replaced(&Part::Mask(layer.id))
+                            .unwrap_or(&mask.raster)
+                            .clone();
+                        Some(self.red_over(whole, raster))
+                    }
+                    None => whole,
+                }
+            }
+            CutoutView::Checkerboard | CutoutView::Color | CutoutView::Result => {
+                let below = (shown.view == CutoutView::Color).then(|| {
+                    let [r, g, b] = shown.color;
+                    let color = crate::vector_ops::to_doc(self.doc)([r, g, b, 1.0]);
+                    self.g.add(Node::of(nodes::SolidNode).param("color", color))
+                });
+                let alone = Layer {
+                    visible: true,
+                    opacity: 1.0,
+                    clipped: false,
+                    blend: BlendMode::Normal,
+                    ..layer.clone()
+                };
+                self.stack(&[alone], below)
+            }
+        };
+        node.unwrap_or_else(|| {
+            let empty = Raster::new(Channels::Rgba, self.doc.depth, 0.0);
+            self.source(RasterSource::new(empty))
+        })
+    }
+
+    /// tints what a mask hides
+    fn red_over(&mut self, below: Option<NodeId>, mask: Raster) -> NodeId {
+        let red = crate::vector_ops::to_doc(self.doc)([1.0, 0.1, 0.25, 1.0]);
+        let red = self.g.add(Node::of(nodes::SolidNode).param("color", red));
+        let fill = mask.fill();
+        let m = self.source(RasterSource::new(mask));
+        let hidden = self.g.add(
+            Node::of(nodes::MaskNode)
+                .param("invert", true)
+                .param("outside", fill)
+                .input(0, red)
+                .input(1, m),
+        );
+        // only over the layer's own pixels, not the empty canvas around it
+        self.blend(below, hidden, BlendMode::Normal, 0.6, 1.0, below)
+    }
+
     fn stack(&mut self, layers: &[Layer], backdrop: Option<NodeId>) -> Option<NodeId> {
         let mut acc = backdrop;
         let mut i = 0;
@@ -615,6 +771,7 @@ impl Builder<'_> {
                 Some(raw),
             );
         }
+        let backdrop = self.kept_shadow(base, backdrop);
         let shown_style = match self.preview.style.as_ref().filter(|p| p.layer == base.id) {
             Some(p) => p.style.as_ref(),
             None => base.style.as_ref(),
@@ -672,6 +829,15 @@ pub fn build_raw(doc: &ImageDocument, preview: &Preview) -> (Graph, NodeId) {
             b.g.add(Node::of(nodes::SolidNode).param("color", [fill, fill, fill, 1.0]));
         let m = b.source(RasterSource::new(raster));
         let top = b.blend(Some(white), m, BlendMode::Normal, 1.0, 1.0, None);
+        return (b.g, top);
+    }
+    if let Some(shown) = preview
+        .cutout
+        .as_ref()
+        .filter(|c| c.view != CutoutView::Result)
+        && let Some(layer) = doc.layer(shown.layer)
+    {
+        let top = b.cutout_view(layer, shown);
         return (b.g, top);
     }
     let mut top = b.stack(&doc.layers, None);

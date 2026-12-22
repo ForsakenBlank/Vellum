@@ -57,6 +57,30 @@ pub struct MaskState {
     pub raster: RasterRef,
     pub enabled: bool,
     pub linked: bool,
+    #[serde(default)]
+    pub cutout: Option<CutoutState>,
+}
+
+/// how remove background made a mask
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CutoutState {
+    pub settings: crate::cutout::CutoutSettings,
+    pub scale: f32,
+    pub found: RasterRef,
+    pub touched: RasterRef,
+    pub kept: RasterRef,
+    #[serde(default)]
+    pub colors: Option<RasterRef>,
+    #[serde(default)]
+    pub shadow: Option<RasterRef>,
+    /// the new background's layer
+    #[serde(default)]
+    pub background: Option<LayerId>,
+    /// true once a keep or erase stroke was painted
+    #[serde(default)]
+    pub painted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -283,6 +307,22 @@ pub fn describe(doc: &ImageDocument) -> (ImageState, Vec<(String, Raster)>) {
                 raster: add(format!("mask-{}.bin", l.id.0), &m.raster),
                 enabled: m.enabled,
                 linked: m.linked,
+                // as it stands now, so a file never holds a cutout that no longer fits
+                cutout: crate::cutout::Cutout::of(l).map(|c| {
+                    let mut file =
+                        |part: &str, r: &Raster| add(format!("cutout-{part}-{}.bin", l.id.0), r);
+                    CutoutState {
+                        settings: c.settings.clone(),
+                        scale: c.scale,
+                        found: file("found", &c.found),
+                        touched: file("touched", &c.touched),
+                        kept: file("kept", &c.kept),
+                        colors: c.colors.as_ref().map(|r| file("colors", r)),
+                        shadow: c.shadow.as_ref().map(|r| file("shadow", r)),
+                        background: c.background,
+                        painted: c.painted(),
+                    }
+                }),
             }),
             bounds: l.bounds(),
             adjustment,
@@ -424,10 +464,25 @@ pub fn assemble(
                 raster: load(&m.raster, Channels::Gray)?,
                 enabled: m.enabled,
                 linked: m.linked,
+                cutout: match m.cutout {
+                    Some(c) => Some(Box::new(crate::cutout::Cutout {
+                        settings: c.settings,
+                        scale: c.scale.max(1.0),
+                        found: load(&c.found, Channels::Gray)?,
+                        touched: load(&c.touched, Channels::Gray)?,
+                        kept: load(&c.kept, Channels::Gray)?,
+                        colors: c.colors.map(|r| load(&r, Channels::Rgba)).transpose()?,
+                        shadow: c.shadow.map(|r| load(&r, Channels::Gray)).transpose()?,
+                        background: c.background,
+                        made: 0,
+                        taken: 0,
+                    })),
+                    None => None,
+                },
             }),
             None => None,
         };
-        Ok(Layer {
+        let mut layer = Layer {
             id: s.id,
             name: s.name,
             visible: s.visible,
@@ -445,7 +500,9 @@ pub fn assemble(
                 .map(|m| crate::document::LayerVectorMask::new(m, canvas)),
             style: s.style,
             artboard: s.artboard,
-        })
+        };
+        crate::cutout::opened(&mut layer);
+        Ok(layer)
     }
     let mut doc = ImageDocument::empty(state.title, state.width, state.height, state.depth);
     doc.resolution = state.resolution;
@@ -503,7 +560,7 @@ pub fn assemble(
 }
 
 /// a raster's file stamp: changes exactly when its pixels do
-fn stamp(r: &Raster) -> u64 {
+pub fn stamp(r: &Raster) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     h.write_u64(r.id());
     h.write_u32(r.fill().to_bits());
@@ -870,6 +927,7 @@ mod tests {
             raster: Raster::gray(Depth::U16, 1.0),
             enabled: true,
             linked: false,
+            cutout: None,
         });
         let gid = doc.new_id();
         doc.layers.push(Layer::group(gid, "Group", vec![layer]));

@@ -96,6 +96,7 @@ fn gray_mask(depth: Depth, f: impl Fn(f32, f32) -> f32 + Sync) -> LayerMask {
         raster: r,
         enabled: true,
         linked: true,
+        cutout: None,
     }
 }
 

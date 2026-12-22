@@ -254,6 +254,9 @@ pub fn part_raster<'a>(doc: &'a ImageDocument, part: &Part) -> Result<&'a Raster
             .and_then(|l| l.smart())
             .and_then(|s| s.filter_mask.as_ref())
             .ok_or_else(|| "That layer has no filter mask.".into()),
+        Part::EdgeColors(_) | Part::KeptShadow(_) => {
+            crate::cutout::part_of(doc, part).ok_or_else(|| "That layer has no cutout.".into())
+        }
         Part::Selection => Err("The selection is painted in quick mask mode.".into()),
     }
 }
@@ -302,6 +305,19 @@ pub fn set_part(doc: &mut ImageDocument, part: &Part, raster: Raster) {
         Part::FilterMask(id) => {
             if let Some(s) = doc.layer_mut(*id).and_then(|l| l.smart_mut()) {
                 s.filter_mask = Some(raster);
+            }
+        }
+        Part::EdgeColors(id) | Part::KeptShadow(id) => {
+            let cut = doc
+                .layer_mut(*id)
+                .and_then(|l| l.mask.as_mut())
+                .and_then(|m| m.cutout.as_deref_mut());
+            if let Some(c) = cut {
+                if matches!(part, Part::EdgeColors(_)) {
+                    c.colors = Some(raster);
+                } else {
+                    c.shadow = Some(raster);
+                }
             }
         }
         Part::Selection => {
@@ -505,7 +521,22 @@ pub struct Stroke {
 
 impl Stroke {
     pub fn new(doc: &ImageDocument, settings: BrushSettings) -> Result<Self, String> {
-        let part = active_part(doc)?;
+        Self::on(doc, active_part(doc)?, settings)
+    }
+
+    /// a stroke on one layer's mask, whatever the document is set to paint. the selection
+    /// does not limit it.
+    pub fn on_mask(
+        doc: &ImageDocument,
+        id: LayerId,
+        settings: BrushSettings,
+    ) -> Result<Self, String> {
+        let mut stroke = Self::on(doc, Part::Mask(id), settings)?;
+        stroke.selection = None;
+        Ok(stroke)
+    }
+
+    fn on(doc: &ImageDocument, part: Part, settings: BrushSettings) -> Result<Self, String> {
         let base = raster_for(doc, &part)?;
         let painter = Painter::new(
             doc,
@@ -563,6 +594,15 @@ impl Stroke {
 
     pub fn settings(&self) -> &BrushSettings {
         &self.settings
+    }
+
+    /// how much of each pixel the stroke covers, and where
+    pub fn cover(&self) -> (Raster, IRect) {
+        let mut out = Raster::gray(Depth::F32, 0.0);
+        out.update(self.changed, |x, y, v| {
+            v[0] = self.coverage.get(x, y, 0) * self.cap.get(x, y, 0);
+        });
+        (out, self.changed)
     }
 
     /// everything the stroke has touched so far

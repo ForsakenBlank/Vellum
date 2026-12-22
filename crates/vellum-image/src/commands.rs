@@ -50,6 +50,10 @@ pub trait Edit: Serialize + DeserializeOwned + Clone + Send + 'static {
     fn undoable(&self) -> bool {
         true
     }
+
+    /// true for changes that move every pixel of the document, masks included, so
+    /// cutouts still fit their layers afterwards
+    const MOVES_CANVAS: bool = false;
 }
 
 struct Memo {
@@ -65,12 +69,44 @@ pub struct Cmd<E> {
     pub edit: E,
     #[serde(skip)]
     memo: Option<Memo>,
+    /// the document this was worked out on ahead of time, and what it made of it
+    #[serde(skip)]
+    ahead: Option<Box<(ImageDocument, ImageDocument)>>,
 }
 
 impl<E: Edit> Cmd<E> {
     pub fn new(edit: E) -> Self {
-        Self { edit, memo: None }
+        Self {
+            edit,
+            memo: None,
+            ahead: None,
+        }
     }
+
+    /// does the work on a copy of the document, so a slow edit does not hold up everyone
+    /// waiting for the real one. if the document is still the same when the command runs,
+    /// the result is put in place; otherwise the edit runs again.
+    pub fn ahead(mut edit: E, doc: &ImageDocument) -> Result<Self, String> {
+        let mut after = doc.clone();
+        edit.run(&mut after)?;
+        Ok(Self {
+            edit,
+            memo: None,
+            ahead: Some(Box::new((doc.clone(), after))),
+        })
+    }
+}
+
+/// true if two documents hold the same things, without comparing pixels
+fn same_document(a: &ImageDocument, b: &ImageDocument) -> bool {
+    let (sa, ra) = crate::format::describe(a);
+    let (sb, rb) = crate::format::describe(b);
+    sa == sb
+        && ra.len() == rb.len()
+        && ra
+            .iter()
+            .zip(&rb)
+            .all(|((_, x), (_, y))| crate::format::stamp(x) == crate::format::stamp(y))
 }
 
 /// bytes of tile data in `after` that `before` does not share
@@ -79,7 +115,7 @@ fn changed_bytes(before: &ImageDocument, after: &ImageDocument) -> usize {
         let mut out = Vec::new();
         for l in doc.all_layers() {
             out.extend(l.raster());
-            out.extend(l.mask.as_ref().map(|m| &m.raster));
+            out.extend(l.mask.iter().flat_map(LayerMask::rasters));
         }
         out.extend(doc.selection.as_ref());
         out.extend(doc.channels.iter().map(|c| &c.raster));
@@ -125,9 +161,20 @@ impl<E: Edit> Command<ImageDocument> for Cmd<E> {
             ));
         }
         let before = doc.clone();
-        if let Err(err) = self.edit.run(doc) {
-            *doc = before;
-            return Err(CommandError::failed(err));
+        match self.ahead.take() {
+            Some(ready) if same_document(&ready.0, doc) => restore(doc, &ready.1),
+            _ => {
+                let steps = if E::MOVES_CANVAS {
+                    crate::cutout::in_step(doc)
+                } else {
+                    Vec::new()
+                };
+                if let Err(err) = self.edit.run(doc) {
+                    *doc = before;
+                    return Err(CommandError::failed(err));
+                }
+                crate::cutout::settle(doc, &steps);
+            }
         }
         let cost = changed_bytes(&before, doc);
         self.memo = Some(Memo {
@@ -321,12 +368,21 @@ fn duplicate(doc: &mut ImageDocument, layer: &Layer) -> Layer {
         *r = r.duplicate();
     }
     if let Some(m) = &mut copy.mask {
-        m.raster = m.raster.duplicate();
+        let _ = m.each_raster(|r, _| {
+            *r = r.duplicate();
+            Ok(())
+        });
+        // the copy has no background layer of its own yet
+        if let Some(c) = m.cutout.as_deref_mut() {
+            c.background = None;
+            c.settings.background = crate::cutout::CutoutBackground::Transparent;
+        }
     }
     if let Content::Group { children, .. } = &mut copy.content {
         let kids = std::mem::take(children);
         *children = kids.iter().map(|c| duplicate(doc, c)).collect();
     }
+    crate::cutout::carried(layer, &mut copy);
     copy
 }
 
@@ -864,7 +920,10 @@ impl Edit for OffsetLayers {
                 if let Some(m) = &mut l.mask
                     && m.linked
                 {
-                    m.raster = shifted(&m.raster, dx, dy);
+                    let _ = m.each_raster(|r, _| {
+                        *r = shifted(r, dx, dy);
+                        Ok(())
+                    });
                 }
                 for c in l.children_mut().into_iter().flatten() {
                     walk(c, dx, dy, depth, canvas, to_doc);
@@ -872,6 +931,7 @@ impl Edit for OffsetLayers {
             }
             walk(l, dx, dy, depth, canvas, &to_doc);
         };
+        let steps = crate::cutout::in_step(doc);
         for id in ids {
             let layer = layer_mut(doc, id)?;
             if layer.locks.position_locked() {
@@ -882,6 +942,7 @@ impl Edit for OffsetLayers {
             }
             shift_layer(layer, self.dx, self.dy);
         }
+        crate::cutout::settle_linked(doc, &steps);
         Ok(())
     }
 }
@@ -915,15 +976,16 @@ impl Edit for AddMask {
         if layer.mask.is_some() {
             return Err("The layer already has a mask.".into());
         }
-        layer.mask = Some(LayerMask {
-            raster,
-            enabled: true,
-            linked: true,
-        });
+        layer.mask = Some(LayerMask::new(raster));
         doc.active = Some(id);
         doc.target = EditTarget::Mask;
         Ok(())
     }
+}
+
+/// how much of a colour is left when black is laid under it
+fn px_share(all: f32, under: f32) -> f32 {
+    (all - under) / all
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -949,12 +1011,34 @@ impl Edit for RemoveMask {
         let id = self.id.map_or_else(|| active(doc), Ok)?;
         let layer = layer_mut(doc, id)?;
         unlocked(layer)?;
+        // what a cutout draws with its mask goes into the pixels with it
+        let clean = crate::cutout::with_colors(layer);
         let mask = layer.mask.take().ok_or("The layer has no mask.")?;
         if self.apply
             && let Content::Pixels(r) = &mut layer.content
         {
+            if let Some(clean) = clean {
+                *r = clean;
+            }
             let area = r.tile_extent();
             r.update(area, |x, y, px| px[3] *= mask.raster.get(x, y, 0));
+            let shadow = mask
+                .cutout
+                .as_deref()
+                .filter(|_| mask.enabled)
+                .and_then(|c| crate::cutout::shadow_pixels(c, r.depth()));
+            if let Some(shadow) = shadow {
+                r.update(shadow.content_bounds(), |x, y, px| {
+                    let under = shadow.get(x, y, 3) * (1.0 - px[3]);
+                    let all = px[3] + under;
+                    if under > 0.0 {
+                        for v in &mut px[..3] {
+                            *v *= px_share(all, under);
+                        }
+                        px[3] = all;
+                    }
+                });
+            }
         }
         doc.target = EditTarget::Pixels;
         Ok(())
@@ -1555,6 +1639,11 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<OffsetLayers>(&mut r, "Layers");
     add::<AddMask>(&mut r, "Layers");
     add::<RemoveMask>(&mut r, "Layers");
+    add::<crate::cutout::RemoveBackground>(&mut r, "Remove background");
+    add::<crate::cutout::StartCutout>(&mut r, "Remove background");
+    add::<crate::cutout::SetCutout>(&mut r, "Remove background");
+    add::<crate::cutout::CutoutStroke>(&mut r, "Remove background");
+    add::<crate::cutout::ClearCutoutPaint>(&mut r, "Remove background");
     add::<SelectShape>(&mut r, "Select");
     add::<SelectWand>(&mut r, "Select");
     add::<SelectQuick>(&mut r, "Select");

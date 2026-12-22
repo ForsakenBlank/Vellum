@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 vellum-core.workspace = true
+vellum-ai.workspace = true
 vellum-gpu.workspace = true
 vellum-media.workspace = true
 vellum-export.workspace = true

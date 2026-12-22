@@ -278,8 +278,10 @@ struct Writer<'a> {
 impl Writer<'_> {
     /// what a layer draws on its own (content, style, but not its masks or blend), straight
     fn solo(&self, layer: &Layer, styled: bool) -> Result<(IRect, Vec<[f32; 4]>), String> {
+        // a cutout's clean edge colours are part of what the layer looks like
+        let clean = crate::cutout::with_colors(layer);
         let raster = match &layer.content {
-            Content::Pixels(r) if !styled => r.clone(),
+            Content::Pixels(r) if !styled => clean.unwrap_or_else(|| r.clone()),
             _ => {
                 let mut solo = self.doc.clone();
                 solo.quick_mask = false;
@@ -290,14 +292,15 @@ impl Writer<'_> {
                     fill: 1.0,
                     blend: BlendMode::Normal,
                     clipped: false,
-                    mask: None,
-                    vector_mask: None,
+                    // a style follows the masked shape, so the mask goes in with it
+                    mask: layer.mask.clone().filter(|_| styled),
+                    vector_mask: layer.vector_mask.clone().filter(|_| styled),
                     ..layer.clone()
                 }];
                 // fills cover the canvas; a style can reach past the layer's pixels
                 let area = match &layer.content {
                     Content::Fill(_) => self.doc.canvas(),
-                    _ if styled => layer.bounds().expand(64),
+                    _ if styled => layer.bounds().expand(style_reach(layer)),
                     _ => layer.bounds(),
                 };
                 flatten::merged(&solo, area, self.doc.depth)?
@@ -421,15 +424,43 @@ impl Writer<'_> {
                 }
                 _ => {
                     let styled = layer.style.as_ref().is_some_and(|s| s.shows());
+                    let kept = layer
+                        .mask
+                        .as_ref()
+                        .filter(|m| m.enabled && !styled)
+                        .and_then(|m| m.cutout.as_deref())
+                        .and_then(|c| crate::cutout::shadow_pixels(c, self.doc.depth));
+                    if let Some(shadow) = kept {
+                        let mut rec = Rec::empty(&format!("{} shadow", layer.name));
+                        rec.opacity = to8(layer.opacity);
+                        rec.hidden = !layer.visible;
+                        (rec.rect, rec.pixels) = read_rgba(&shadow);
+                        out.push(rec);
+                    }
                     let mut rec = Rec::empty(&layer.name);
                     self.common(layer, &mut rec);
                     (rec.rect, rec.pixels) = self.solo(layer, styled)?;
+                    if styled && rec.mask.as_ref().is_some_and(|m| !m.3) {
+                        // drawn into the pixels above, so masking again would cut off the
+                        // shadow and thin out the edge
+                        rec.mask = None;
+                    }
                     out.push(rec);
                 }
             }
         }
         Ok(())
     }
+}
+
+/// how far past the layer's pixels its style may draw
+fn style_reach(layer: &Layer) -> i32 {
+    let shadow = layer
+        .style
+        .as_ref()
+        .and_then(|s| s.drop_shadow.as_ref())
+        .map_or(0.0, |s| s.distance + s.size * 3.0);
+    (shadow.ceil() as i32).clamp(64, 20_000)
 }
 
 /// an artboard's box as a group mask, times the group's own mask if it has one

@@ -73,6 +73,38 @@ pub struct LayerMask {
     pub enabled: bool,
     /// moves with the layer
     pub linked: bool,
+    /// how remove background made it, so its settings can still be changed
+    pub cutout: Option<Box<crate::cutout::Cutout>>,
+}
+
+impl LayerMask {
+    pub fn new(raster: Raster) -> Self {
+        Self {
+            raster,
+            enabled: true,
+            linked: true,
+            cutout: None,
+        }
+    }
+
+    /// changes the mask and everything a cutout keeps with it the same way. `f` also gets
+    /// whether the raster is grey.
+    pub fn each_raster(
+        &mut self,
+        mut f: impl FnMut(&mut Raster, bool) -> Result<(), String>,
+    ) -> Result<(), String> {
+        f(&mut self.raster, true)?;
+        if let Some(c) = &mut self.cutout {
+            for (r, gray) in c.rasters_mut() {
+                f(r, gray)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn rasters(&self) -> impl Iterator<Item = &Raster> {
+        std::iter::once(&self.raster).chain(self.cutout.iter().flat_map(|c| c.rasters()))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -671,7 +703,12 @@ impl ImageDocument {
         let mut total = 0;
         for l in self.all_layers() {
             total += l.raster().map_or(0, Raster::bytes);
-            total += l.mask.as_ref().map_or(0, |m| m.raster.bytes());
+            total += l
+                .mask
+                .iter()
+                .flat_map(LayerMask::rasters)
+                .map(Raster::bytes)
+                .sum::<usize>();
         }
         total + self.selection.as_ref().map_or(0, Raster::bytes)
     }

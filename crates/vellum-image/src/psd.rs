@@ -971,6 +971,7 @@ fn apply_common(layer: &mut Layer, rec: &Record, mask: Option<Raster>) {
             raster,
             enabled: !info.disabled,
             linked: true,
+            cutout: None,
         });
     }
 }

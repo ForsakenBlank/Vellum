@@ -62,6 +62,7 @@ impl AppState {
         let reopen = images.clone();
         renderer.on_display_change(move || reopen.reopen_views());
         let ai = AiService::start(&services);
+        images.set_subject_finder(Arc::new(ai.clone()));
         Ok(Self {
             services,
             media,
