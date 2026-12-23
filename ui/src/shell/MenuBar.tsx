@@ -211,6 +211,8 @@ export function MenuBar() {
         <Item kind="image.adjustments" disabled={!isImage} />
         <Item kind="image.camera_raw" disabled={!isImage} />
         <Separator />
+        <Item kind="image.remove_background" disabled={!isImage} />
+        <Separator />
         <Item kind="image.auto_tone" disabled={!isImage} />
         <Item kind="image.auto_contrast" disabled={!isImage} />
         <Item kind="image.auto_color" disabled={!isImage} />

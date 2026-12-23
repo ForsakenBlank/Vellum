@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  WandSparkles,
   SquareDashed,
   Trash2,
   Type,
@@ -31,6 +32,8 @@ import { IconButton } from "../../components/Button";
 import { menuContent, menuItem, menuSeparator } from "../../components/menuStyles";
 import { Tooltip } from "../../components/Tooltip";
 import { ipc } from "../../lib/ipc";
+import { runCommand } from "../../state/commands";
+import { canCutOut } from "./cutout/cutoutModel";
 import { type LayerRow, type Thumb, findLayer, layerRows, thumbKey } from "./geometry";
 import { BLEND_MODES, LABELS } from "./labels";
 import { SmartFilterRows } from "./smart/SmartFilterRows";
@@ -618,6 +621,17 @@ export function LayersPanel({
           icon={<Plus className="size-3.5" />}
           onClick={() => {
             command("image.layer.add");
+          }}
+        />
+        <IconButton
+          size="sm"
+          label={active?.mask?.cutout ? "Touch up the cutout" : "Remove background"}
+          command="image.remove_background"
+          active={!!active?.mask?.cutout}
+          disabled={!canCutOut(active)}
+          icon={<WandSparkles className="size-3.5" />}
+          onClick={() => {
+            void runCommand("image.remove_background");
           }}
         />
         <IconButton

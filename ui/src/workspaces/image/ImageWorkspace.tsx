@@ -1,6 +1,7 @@
 import { Grid3x3, Magnet, PanelTop, Settings2, SquareDashed } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { CutoutPreview } from "../../bindings/CutoutPreview";
 import type { DocumentInfo } from "../../bindings/DocumentInfo";
 import type { FilterPreview } from "../../bindings/FilterPreview";
 import type { ImageState } from "../../bindings/ImageState";
@@ -19,6 +20,10 @@ import { AdjustmentsPanel } from "./adjust/AdjustmentsPanel";
 import { CameraRawDialog } from "./adjust/CameraRawDialog";
 import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
+import { CutoutPanel } from "./cutout/CutoutPanel";
+import { CutoutHints } from "./cutout/CutoutHints";
+import { canCutOut } from "./cutout/cutoutModel";
+import { useCutout } from "./cutout/cutoutStore";
 import { FilterGallery } from "./filters/FilterGallery";
 import { LiquifyDialog } from "./liquify/LiquifyDialog";
 import { LayerStyleDialog } from "./style/LayerStyleDialog";
@@ -120,6 +125,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   // the filter gallery, on a layer: new filter, or one smart filter being edited
   const [gallery, setGallery] = useState<{ layer: number; filter: number | null } | null>(null);
   const [filterPreview, setFilterPreview] = useState<FilterPreview | null>(null);
+  // the remove background mode, on a layer, and how it shows the picture
+  const [cutout, setCutout] = useState<number | null>(null);
+  const [cutoutPreview, setCutoutPreview] = useState<CutoutPreview | null>(null);
   // the layer style dialog, on a layer, and what it shows on the canvas while it is open
   const [styleLayer, setStyleLayer] = useState<number | null>(null);
   const [stylePreview, setStylePreview] = useState<StylePreview | null>(null);
@@ -220,13 +228,23 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       filter: filterPreview,
       text: typePreview,
       style: stylePreview,
+      cutout: cutoutPreview,
     });
     view?.redraw();
-  }, [sendPreview, maskView, transform, view, filterPreview, typePreview, stylePreview]);
+  }, [
+    sendPreview,
+    maskView,
+    transform,
+    view,
+    filterPreview,
+    typePreview,
+    stylePreview,
+    cutoutPreview,
+  ]);
 
   // the style panel narrows the picture, so fit it again once the layout has settled, both
   // when the panel opens and when it closes: the layer being styled must not hide behind it
-  const styleOpen = styleLayer !== null;
+  const styleOpen = styleLayer !== null || cutout !== null;
   useEffect(() => {
     const timer = window.setTimeout(() => {
       view?.fit();
@@ -294,6 +312,31 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     },
     [id, fail],
   );
+
+  const openCutout = useCallback(
+    (layer: number) => {
+      setGallery(null);
+      setCameraRaw(false);
+      setWarp(null);
+      setWarpText(null);
+      setFontBrowser(false);
+      setMaskView(null);
+      // a free transform in progress is applied first, like any other tool change
+      void commitTransform(fail).then(() => {
+        setCutout(layer);
+      });
+    },
+    [fail],
+  );
+
+  // a photo opened from the remove background card goes straight into the mode
+  const cutoutWanted = useCutout((s) => s.wanted.includes(id));
+  const opening = !state || state.loading !== null;
+  useEffect(() => {
+    if (!cutoutWanted || opening) return;
+    useCutout.getState().answered(id);
+    void runCommand("image.remove_background");
+  }, [cutoutWanted, opening, id]);
 
   const openStyle = useCallback(
     (layer: number) => {
@@ -761,6 +804,17 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         setWarp(null);
         setGallery({ layer: layer.id, filter: null });
       },
+      "image.remove_background": () => {
+        const layer = active();
+        if (!canCutOut(layer)) {
+          info(
+            "Pick a layer with a photo",
+            "Remove background works on one layer. Pick a picture layer first, or merge a group.",
+          );
+          return;
+        }
+        openCutout(layer.id);
+      },
       "image.layer_style": () => {
         const layer = active();
         if (!layer || !canStyle(layer)) {
@@ -852,7 +906,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         relink(id, layer.id).catch(fail);
       },
     });
-  }, [run, view, id, fail, openStyle, doc.title]);
+  }, [run, view, id, fail, openStyle, openCutout, doc.title]);
 
   // the layers panel's style actions, on whichever layer was asked about
   const styleActions = useMemo<StyleActions>(
@@ -888,6 +942,14 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     findLayer(state.layers, styleLayer) === undefined;
   const otherTakeover = gallery !== null || cameraRaw || warp !== null || fontBrowser || !!warpText;
   if (styleLayer !== null && (styleGone || otherTakeover)) setStyleLayer(null);
+
+  // so does remove background. its steps are already on the layer, so nothing is lost.
+  const cutoutGone =
+    cutout !== null &&
+    state !== null &&
+    state.loading === null &&
+    findLayer(state.layers, cutout) === undefined;
+  if (cutout !== null && (cutoutGone || otherTakeover || styleLayer !== null)) setCutout(null);
 
   // what the layers panel asks for on a particular layer, whichever one is active
   const smartActions = useMemo<SmartActions>(
@@ -981,7 +1043,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     const snap = makeSnapper(env, moving);
     const shown = showAnts ? ants : [];
     const base =
-      warp && warpTool
+      (warp ?? cutout) !== null && warpTool
         ? warpTool
         : transforming
           ? transformTool({ ants: shown, snap, fail, drawAnts })
@@ -1003,6 +1065,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     cropping,
     lines,
     warp,
+    cutout,
     warpTool,
   ]);
 
@@ -1020,14 +1083,17 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   const active = state.active === null ? undefined : findLayer(state.layers, state.active);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <OptionsBar doc={id} state={state} fail={fail} />
+      {cutout !== null ? <CutoutHints /> : <OptionsBar doc={id} state={state} fail={fail} />}
       <div className="flex min-h-0 flex-1">
-        <Toolbox
-          quickMask={state.quickMask}
-          onQuickMask={() => {
-            run("image.quick_mask", { on: !state.quickMask });
-          }}
-        />
+        {/* the mode has its own brushes, so the other tools step back until it closes */}
+        <div inert={cutout !== null} className={`flex ${cutout !== null ? "opacity-40" : ""}`}>
+          <Toolbox
+            quickMask={state.quickMask}
+            onQuickMask={() => {
+              run("image.quick_mask", { on: !state.quickMask });
+            }}
+          />
+        </div>
         <div className="relative flex min-w-0 flex-1 flex-col p-2">
           <TextInput doc={id} fail={fail} />
           <GpuViewport
@@ -1105,7 +1171,26 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
             </p>
           </div>
         </div>
-        {styleLayer !== null && !styleGone && catalogue ? (
+        {cutout !== null && !cutoutGone ? (
+          (() => {
+            const layer = findLayer(state.layers, cutout);
+            if (!layer) return null;
+            return (
+              <CutoutPanel
+                key={layer.id}
+                doc={id}
+                layer={layer}
+                view={view}
+                fail={fail}
+                onTool={setWarpTool}
+                onPreview={setCutoutPreview}
+                onClose={() => {
+                  setCutout(null);
+                }}
+              />
+            );
+          })()
+        ) : styleLayer !== null && !styleGone && catalogue ? (
           (() => {
             const layer = findLayer(state.layers, styleLayer);
             if (!layer) return null;

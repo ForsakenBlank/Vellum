@@ -334,3 +334,73 @@ fn artboards_look_the_same_after_a_round_trip() {
         assert!(diff < 0.01, "{depth:?}: off by {diff}");
     }
 }
+
+/// photoshop has no edge colours or kept shadow, and a drop shadow must follow the masked
+/// shape, so all of it is drawn into plain layers that look the same
+#[test]
+fn a_cutout_looks_the_same_after_a_round_trip() {
+    use vellum_image::commands::Edit;
+    use vellum_image::cutout::{
+        CutoutBackground, CutoutSettings, CutoutShadow, Found, RemoveBackground, SetCutout,
+        content_stamp,
+    };
+    let square = |x: i32, y: i32| f32::from((25..50).contains(&x) && (12..40).contains(&y));
+    let mut doc = ImageDocument::new("cut", W, H, Depth::U16, Some([0.4, 0.7, 0.5, 1.0]));
+    let id = doc.layers[0].id;
+    if let Some(r) = doc.layer_mut(id).and_then(Layer::raster_mut) {
+        r.update(IRect::of_size(W, H), |x, y, p| {
+            if square(x, y) > 0.0 {
+                p.copy_from_slice(&[0.9, 0.3, 0.1, 1.0]);
+            } else if (30..60).contains(&x) && (36..48).contains(&y) {
+                p.copy_from_slice(&[0.2, 0.35, 0.25, 1.0]);
+            }
+        });
+    }
+    let data = (0..(W * H) as i32)
+        .map(|i| square(i % W as i32, i / W as i32))
+        .collect();
+    let mut remove = RemoveBackground {
+        id: Some(id),
+        found: Some(Found {
+            matte: std::sync::Arc::new(vellum_ai::Matte {
+                width: W,
+                height: H,
+                data,
+            }),
+            stamp: content_stamp(&doc.layers[0]),
+        }),
+        ..Default::default()
+    };
+    remove.run(&mut doc).expect("remove");
+    for shadow in [
+        CutoutShadow::Keep { strength: 0.8 },
+        CutoutShadow::Drop {
+            opacity: 0.6,
+            angle: 120.0,
+            distance: 6.0,
+            size: 3.0,
+        },
+    ] {
+        let settings = CutoutSettings {
+            edge: 0.3,
+            background: CutoutBackground::Color {
+                color: [0.9, 0.9, 1.0, 1.0],
+            },
+            shadow: shadow.clone(),
+            ..CutoutSettings::default()
+        };
+        SetCutout::new(id, settings, None)
+            .run(&mut doc)
+            .expect("set");
+        let bytes = psd_write::encode(&doc, false).expect("encode");
+        let back = psd::read(std::io::Cursor::new(bytes)).expect("read");
+        let a = flatten::merged(&doc, doc.canvas(), Depth::F32).expect("before");
+        let b = flatten::merged(&back, back.canvas(), Depth::F32).expect("after");
+        let d = worst(&a, &b);
+        assert!(d < 0.03, "{shadow:?}: off by {d}");
+        assert!(
+            a.get(55, 44, 0) < 0.8 || a.get(52, 42, 0) < 0.8,
+            "a shadow shows"
+        );
+    }
+}

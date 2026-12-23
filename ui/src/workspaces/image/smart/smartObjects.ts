@@ -14,7 +14,7 @@ import { thumbKey } from "../geometry";
 /** the pictures a smart object can be placed from */
 export const PICTURE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"];
 
-async function pickPicture(title: string): Promise<string | null> {
+export async function pickPicture(title: string): Promise<string | null> {
   const picked = await open({
     multiple: false,
     title,

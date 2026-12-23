@@ -372,6 +372,10 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
           opened.push(info(existing));
           continue;
         }
+        if (fake.openPictures && row.workspace === "image") {
+          opened.push(info(makeImageDoc(fileName(path), window, { path, kind: row.kind })));
+          continue;
+        }
         opened.push(
           info(newDoc({ path, kind: row.kind, workspace: row.workspace, window }, fileName(path))),
         );
@@ -689,7 +693,21 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     }
     return out;
   };
-  const tilePixels = (level: number, col: number, row: number) => {
+  // how the remove background mode shows a document, and whether its layer has a mask. the
+  // subject the pretend model finds is an ellipse in the middle.
+  const cutoutShown = new Map<string, { layer: number; view: string }>();
+  const cutoutLook = (id: string) => {
+    const shown = cutoutShown.get(id);
+    const layers = (docs().find((d) => d.id === id)?.image as { layers: Json[] } | undefined)
+      ?.layers;
+    const masked = layers?.some((l) => l.mask !== null) === true;
+    return masked ? (shown?.view ?? "result") : null;
+  };
+  const redraw = (id: string) => {
+    views.get(id)?.clear();
+    emit("image:changed", { document: id, width: VIEW_W, height: VIEW_H });
+  };
+  const tilePixels = (level: number, col: number, row: number, look: string | null) => {
     const lw = atLevel(VIEW_W, level);
     const lh = atLevel(VIEW_H, level);
     const x0 = Math.max(0, col * TILE - 1);
@@ -711,6 +729,16 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         px[i + 1] = line ? 255 : Math.round(ring * 200);
         px[i + 2] = line ? 255 : Math.round((dy / VIEW_H) * 255);
         px[i + 3] = 255;
+        if (look === null || look === "original") continue;
+        const inside = Math.hypot((dx - VIEW_W / 2) / 1100, (dy - VIEW_H / 2) / 1500) < 1;
+        if (inside) continue;
+        if (look === "overlay") {
+          px[i] = Math.round((px[i] ?? 0) * 0.4 + 153);
+          px[i + 1] = Math.round((px[i + 1] ?? 0) * 0.4 + 15);
+          px[i + 2] = Math.round((px[i + 2] ?? 0) * 0.4 + 38);
+        } else if (look === "color") {
+          px.set([26, 166, 89, 255], i);
+        } else px.fill(0, i, i + 4);
       }
     }
     return { x: x0, y: y0, w, h, px };
@@ -724,6 +752,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       sent.delete(`${String(t.level)}/${String(t.col)}/${String(t.row)}`);
     }
     const v = args.view as FakeView;
+    const look = cutoutLook(id);
     const over = overview();
     const level = Math.min(viewLevel(v.zoom), over);
     const wanted = tilesIn([0, 0, VIEW_W, VIEW_H], over);
@@ -736,7 +765,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       ([l, c, r]) => !sent.has(`${String(l)}/${String(c)}/${String(r)}`),
     );
     const now = missing.slice(0, 24);
-    const tiles = now.map(([l, c, r]) => ({ id: [l, c, r], ...tilePixels(l, c, r) }));
+    const tiles = now.map(([l, c, r]) => ({ id: [l, c, r], ...tilePixels(l, c, r, look) }));
     const size = 20 + tiles.reduce((n, t) => n + 28 + t.px.byteLength, 0);
     const buffer = new ArrayBuffer(size);
     const view = new DataView(buffer);
@@ -825,6 +854,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     const merge =
       !doc.sealed &&
       (kind === "image.adjustment.set" ||
+        (kind === "image.cutout.set" && slider) ||
         kind === "image.text.set" ||
         (kind === "image.smart.filter.set" && slider)) &&
       now.kind === kind &&
@@ -868,6 +898,31 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     doc.steps[0] = { ...current(doc), options: { image: structuredClone(doc.image) } };
     changed(doc);
     return doc;
+  };
+  const fakeCutout = (hair: number, decontaminate: number): Json => {
+    const file = (name: string) => ({ file: `pixels/${name}.bin`, fill: 0 });
+    return {
+      raster: file("mask-1"),
+      enabled: true,
+      linked: true,
+      cutout: {
+        settings: {
+          edge: 0,
+          hair,
+          decontaminate,
+          background: { type: "transparent" },
+          shadow: { type: "remove" },
+        },
+        scale: 1,
+        found: file("cutout-found-1"),
+        touched: file("cutout-touched-1"),
+        kept: file("cutout-kept-1"),
+        colors: null,
+        shadow: null,
+        background: null,
+        painted: false,
+      },
+    };
   };
   const smartState = (extra: Json = {}): Json => ({
     source: { file: "pixels/smart.bin", fill: 0 },
@@ -990,6 +1045,104 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       return 1;
     },
     image_missing_fonts: () => fake.missingFonts,
+    // a stand in for the model: the job waits for the test, then a mask lands on the layer
+    image_remove_background: (args) => {
+      const doc = findDoc(args.document);
+      const layers = () => (doc.image as { layers: Json[] }).layers;
+      const layer = layers().find((l) => l.id === args.layer) ?? layers()[0];
+      if (!layer) throw new Error("Pick the layer with the photo first.");
+      const id = nextJob++;
+      const job: Json = {
+        id,
+        title: "Remove background",
+        resource: "cpu",
+        priority: "normal",
+        state: "running",
+        progress: 0.35,
+        message: "Downloading BiRefNet, only this once",
+        etaSecs: null,
+        elapsedSecs: 1,
+        attempt: 0,
+        maxRetries: 0,
+        background: false,
+        owner: doc.id,
+        subject: String(layer.name),
+        error: null,
+        result: null,
+        createdAtMs: Date.now(),
+        revision: 0,
+      };
+      jobUpdate(job);
+      fake.cutouts.push({ layer: layer.id, quality: args.quality });
+      fake.pendingJobs.push(() => {
+        if (jobs.get(id)?.state !== "running") return;
+        if (fake.noSubject) {
+          jobUpdate({
+            ...job,
+            state: "failed",
+            progress: null,
+            message: null,
+            error:
+              "No clear subject was found in this picture. You can still cut it out by hand with the keep and erase brushes.",
+          });
+          return;
+        }
+        const image = structuredClone(doc.image) as { layers: Json[] };
+        const target = image.layers.find((l) => l.id === layer.id);
+        if (target) target.mask = fakeCutout(0.4, 1);
+        imageStep(doc, "Remove background", "image.cutout.remove", image);
+        redraw(doc.id);
+        jobUpdate({ ...job, state: "completed", progress: 1, message: null });
+      });
+      return id;
+    },
+    image_cutout_set: (args) => {
+      const doc = findDoc(args.document);
+      const image = structuredClone(doc.image) as { layers: Json[]; nextId: number };
+      const at = image.layers.findIndex((l) => l.id === args.layer);
+      const layer = image.layers[at];
+      const cutout = (layer?.mask as { cutout: Json } | null)?.cutout;
+      if (!layer || !cutout) throw new Error("Remove the layer's background first.");
+      const was = cutout.settings as Json;
+      const next = args.settings as Json;
+      const moved = Object.keys(next).filter(
+        (k) => JSON.stringify(next[k]) !== JSON.stringify(was[k]),
+      );
+      const names: Record<string, string> = {
+        edge: "Edge softness",
+        hair: "Hair and fur",
+        decontaminate: "Clean edge colours",
+        background: "New background",
+        shadow: "Subject shadow",
+      };
+      cutout.settings = next;
+      // one layer below holds the new background, like rust's
+      const type = (next.background as Json).type;
+      const below = image.layers.findIndex((l) => l.id === cutout.background);
+      if (type === "transparent") {
+        if (below >= 0) image.layers.splice(below, 1);
+        cutout.background = null;
+      } else if (below < 0) {
+        cutout.background = image.nextId++;
+        image.layers.splice(at, 0, imageLayer(cutout.background as number, "New background"));
+      }
+      // picking another kind of background or shadow is a step of its own, as in rust
+      const key = moved[0] ?? "";
+      const kind = (v: unknown) => (v as Json | null)?.type;
+      const same = current(doc).name === names[key] && kind(was[key]) === kind(next[key]);
+      imageStep(doc, names[moved[0] ?? ""] ?? "Cutout settings", "image.cutout.set", image, same);
+      fake.imageCommands.push({ kind: "image.cutout.set", params: next });
+      return null;
+    },
+    image_cutout_stroke_begin: (args) => {
+      fake.strokes.push({
+        settings: { ...(args.brush as Json), cutout: args.layer },
+        points: [],
+        ended: false,
+        cancelled: false,
+      });
+      return null;
+    },
     image_new: (args) => {
       const spec = args.spec as { title: string | null };
       const title = spec.title?.trim() || "Untitled";
@@ -1010,6 +1163,12 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     },
     image_preview: (args) => {
       fake.imagePreviews.push(args.request);
+      const id = String(args.document);
+      const shown = (args.request as { cutout: { layer: number; view: string } | null }).cutout;
+      const before = cutoutShown.get(id);
+      if (shown) cutoutShown.set(id, shown);
+      else cutoutShown.delete(id);
+      if (shown || before) redraw(id);
       return null;
     },
     image_thumbnails: () => new ArrayBuffer(0),
@@ -1022,9 +1181,18 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       fake.strokes.at(-1)?.points.push(...(args.points as unknown[]));
       return null;
     },
-    image_stroke_end: () => {
+    image_stroke_end: (args) => {
       const last = fake.strokes.at(-1);
       if (last) last.ended = true;
+      const brush = last?.settings as { cutout?: number; keep?: boolean } | undefined;
+      if (brush?.cutout !== undefined) {
+        const doc = findDoc(args.document);
+        const image = structuredClone(doc.image) as { layers: Json[] };
+        const mask = image.layers.find((l) => l.id === brush.cutout)?.mask as { cutout: Json };
+        mask.cutout.painted = true;
+        const name = brush.keep ? "Keep brush" : "Erase brush";
+        imageStep(doc, name, "image.cutout.stroke", image);
+      }
       return null;
     },
     image_stroke_cancel: () => {
@@ -1126,7 +1294,14 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       };
       const params = record.params;
       const titles = (catalogue as { adjustments: [string, string][] }).adjustments;
-      if (record.kind === "image.adjustment.add") {
+      if (record.kind === "image.cutout.start" || record.kind === "image.cutout.clear_paint") {
+        const layer = image.layers.find((l) => l.id === params.id);
+        if (!layer) throw new Error("That layer is gone.");
+        const starting = record.kind === "image.cutout.start";
+        if (starting) layer.mask = fakeCutout(0, 0);
+        else (layer.mask as { cutout: Json }).cutout.painted = false;
+        imageStep(doc, starting ? "Cut out by hand" : "Clear brush strokes", record.kind, image);
+      } else if (record.kind === "image.adjustment.add") {
         const kind = typeof params.kind === "string" ? params.kind : "effect.curves";
         const title = titles.find(([id]) => id === kind)?.[1] ?? "Adjustment";
         const count = image.layers.filter((l) => String(l.name).startsWith(title)).length + 1;
@@ -1482,6 +1657,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     checkout_history: (args) => {
       const doc = findDoc(args.id);
       doc.at = Number(args.node);
+      restoreImage(doc);
       changed(doc);
       return null;
     },
@@ -1529,6 +1705,11 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     open_result: () => null,
     list_jobs: () => ({ jobs: [...jobs.values()], waiting: [], revision }),
     retry_job: () => null,
+    cancel_job: (args) => {
+      const job = jobs.get(Number(args.id));
+      if (job?.state === "running") jobUpdate({ ...job, state: "cancelled", progress: null });
+      return null;
+    },
     run_quick_tool: (args) => runTool(findDoc(args.document)),
     size_plan: (args) => ({
       kind: "video",
@@ -1736,6 +1917,12 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     nextSave: [] as (string | null)[],
     /** every save for web preview the window asked for */
     webFrames: [] as { options: unknown; view: unknown }[],
+    /** opens picture files in the image editor, as the app does, rather than as plain tabs */
+    openPictures: false,
+    /** the layers remove background was asked to find a subject in */
+    cutouts: [] as { layer: unknown; quality: unknown }[],
+    /** makes the next searches find nothing */
+    noSubject: false,
     /** the saves and exports the window started: photoshop, layers, artboards, web */
     outputs: [] as Record<string, unknown>[],
     /** jobs waiting for the test to finish them */

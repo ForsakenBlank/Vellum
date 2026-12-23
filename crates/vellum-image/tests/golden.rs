@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use vellum_ai::Matte;
 use vellum_gpu::engine::RenderRequest;
 use vellum_gpu::gpu::GpuOptions;
 use vellum_gpu::{
@@ -16,6 +17,9 @@ use vellum_gpu::{
 use vellum_image::canvas::{Crop, ImageSize};
 use vellum_image::commands::Edit;
 use vellum_image::compose::{Preview, TransformPreview, build};
+use vellum_image::cutout::{
+    self, CutoutBackground, CutoutSettings, CutoutShadow, Found, RemoveBackground, SetCutout,
+};
 use vellum_image::document::{Content, ImageDocument, Layer, LayerMask};
 use vellum_image::raster::{Depth, Raster};
 use vellum_image::selection::{self, ColorBuf, Combine, GrayBuf, Shape};
@@ -193,7 +197,67 @@ fn scenes() -> Vec<(&'static str, ImageDocument)> {
     glow.opacity = 0.6;
     doc.layers = vec![bg, glow];
     out.push(("depth32_linear", doc));
+    out.push(("cutout", cutout_scene()));
     out
+}
+
+/// a fuzzy red ball with a shadow on a green wall, cut out with a mask found at a quarter
+/// of its size, on a new blue background with the shadow kept
+fn cutout_scene() -> ImageDocument {
+    let ball = |x: f32, y: f32| {
+        let (dx, dy) = (x - 32.0, y - 28.0);
+        let fuzz = (dy.atan2(dx) * 20.0).sin() * 2.5;
+        ((17.0 + fuzz - dx.hypot(dy)) / 2.0).clamp(0.0, 1.0)
+    };
+    let mut doc = ImageDocument::empty("", SIZE, SIZE, Depth::U16);
+    let photo = layer(&mut doc, "photo", |x, y| {
+        let a = ball(x, y);
+        let lit = if (x - 38.0).hypot((y - 48.0) * 2.0) < 18.0 {
+            0.5
+        } else {
+            1.0
+        };
+        let (front, back) = ([0.85, 0.2, 0.15], [0.3 * lit, 0.75 * lit, 0.4 * lit]);
+        let c = [0, 1, 2].map(|i| front[i] * a + back[i] * (1.0 - a));
+        [c[0], c[1], c[2], 1.0]
+    });
+    let id = photo.id;
+    doc.active = Some(id);
+    let stamp = cutout::content_stamp(&photo);
+    doc.layers = vec![photo];
+    let data = (0..16 * 16)
+        .map(|i| {
+            let (x, y) = ((i % 16) as f32 * 4.0, (i / 16) as f32 * 4.0);
+            (0..16)
+                .map(|k| ball(x + (k % 4) as f32 + 0.5, y + (k / 4) as f32 + 0.5))
+                .sum::<f32>()
+                / 16.0
+        })
+        .collect();
+    let mut remove = RemoveBackground {
+        id: Some(id),
+        found: Some(Found {
+            matte: std::sync::Arc::new(Matte {
+                width: 16,
+                height: 16,
+                data,
+            }),
+            stamp,
+        }),
+        ..Default::default()
+    };
+    remove.run(&mut doc).expect("remove background");
+    let settings = CutoutSettings {
+        background: CutoutBackground::Color {
+            color: [0.55, 0.75, 0.95, 1.0],
+        },
+        shadow: CutoutShadow::Keep { strength: 1.0 },
+        ..CutoutSettings::default()
+    };
+    SetCutout::new(id, settings, None)
+        .run(&mut doc)
+        .expect("new background");
+    doc
 }
 
 fn render(engine: &Engine, doc: &ImageDocument, backend: BackendChoice) -> CpuImage {

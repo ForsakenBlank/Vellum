@@ -380,6 +380,12 @@
     },
     {
       "category": "Image",
+      "description": "Find the subject of the current layer and mask the rest, then touch it up.",
+      "kind": "image.remove_background",
+      "title": "Remove background"
+    },
+    {
+      "category": "Image",
       "description": "Turn the whole picture upside down.",
       "kind": "image.rotate_180",
       "title": "Rotate 180°"
@@ -848,9 +854,9 @@
     },
     {
       "category": "Quick tools",
-      "description": "Cut the subject out of a photo.",
+      "description": "Pick a photo and cut out its subject.",
       "kind": "tool.remove_background",
-      "title": "Remove background"
+      "title": "Remove background from a photo"
     },
     {
       "category": "Quick tools",
@@ -1147,6 +1153,9 @@
         ],
         "image.quick_mask": [
           "Q"
+        ],
+        "image.remove_background": [
+          "Ctrl+Shift+K"
         ],
         "image.save_for_web": [
           "Ctrl+Alt+Shift+S"
@@ -1455,6 +1464,9 @@
         "image.quick_mask": [
           "Q"
         ],
+        "image.remove_background": [
+          "Ctrl+Shift+K"
+        ],
         "image.save_for_web": [
           "Ctrl+Alt+Shift+S"
         ],
@@ -1761,6 +1773,9 @@
         ],
         "image.quick_mask": [
           "Q"
+        ],
+        "image.remove_background": [
+          "Ctrl+Shift+K"
         ],
         "image.save_for_web": [
           "Ctrl+Alt+Shift+S"
@@ -2069,6 +2084,9 @@
         "image.quick_mask": [
           "Q"
         ],
+        "image.remove_background": [
+          "Ctrl+Shift+K"
+        ],
         "image.save_for_web": [
           "Ctrl+Alt+Shift+S"
         ],
@@ -2376,6 +2394,9 @@
         ],
         "image.quick_mask": [
           "Q"
+        ],
+        "image.remove_background": [
+          "Ctrl+Shift+K"
         ],
         "image.save_for_web": [
           "Ctrl+Alt+Shift+S"

@@ -5,6 +5,9 @@ import type { FontPreview } from "../bindings/FontPreview";
 import type { GoogleFont } from "../bindings/GoogleFont";
 import type { TextLayer } from "../bindings/TextLayer";
 import type { TextLayout } from "../bindings/TextLayout";
+import type { CutoutBrush } from "../bindings/CutoutBrush";
+import type { CutoutQuality } from "../bindings/CutoutQuality";
+import type { CutoutSettings } from "../bindings/CutoutSettings";
 import type { AnimEstimate } from "../bindings/AnimEstimate";
 import type { AnimOptions } from "../bindings/AnimOptions";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -173,6 +176,14 @@ export const ipc = {
     invoke<null>("image_stroke", { document, points }),
   imageStrokeEnd: (document: string) => invoke<null>("image_stroke_end", { document }),
   imageStrokeCancel: (document: string) => invoke<null>("image_stroke_cancel", { document }),
+  /** finds the layer's subject and masks the rest, as a job */
+  imageRemoveBackground: (document: string, layer: number | null, quality: CutoutQuality) =>
+    invoke<JobId>("image_remove_background", { document, layer, quality }),
+  imageCutoutSet: (document: string, layer: number, settings: CutoutSettings) =>
+    invoke<null>("image_cutout_set", { document, layer, settings }),
+  /** a stroke of the keep or erase brush. `imageStroke` and `imageStrokeEnd` carry it on. */
+  imageCutoutStrokeBegin: (document: string, layer: number, brush: CutoutBrush) =>
+    invoke<null>("image_cutout_stroke_begin", { document, layer, brush }),
   imagePreview: (document: string, request: PreviewRequest) =>
     invoke<null>("image_preview", { document, request }),
   imageOutline: (document: string, level: number) =>

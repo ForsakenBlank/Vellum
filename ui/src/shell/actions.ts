@@ -20,9 +20,11 @@ import {
 import { inDesktopApp, ipc } from "../lib/ipc";
 import { fileKinds, fileName } from "../lib/routing";
 import { isMainWindow, windowLabel } from "../lib/window";
-import { tabsIn, useDocuments } from "../state/documents";
+import { runCommand } from "../state/commands";
+import { activeDocument, tabsIn, useDocuments } from "../state/documents";
 import { useSettings } from "../state/settings";
 import { askConfirm, useUi } from "../state/ui";
+import { useCutout } from "../workspaces/image/cutout/cutoutStore";
 import { quickTool, type QuickToolId } from "../workspaces/quickTools";
 import { panelIds, panels } from "./panels/registry";
 
@@ -49,6 +51,10 @@ function reportSkipped(result: OpenFilesResult) {
 
 /** opens files in the right workspaces, or in one quick tool, and shows the first one */
 export async function openPaths(paths: string[], tool: QuickToolId | null = null) {
+  if (tool === "remove_background") {
+    await openForCutout(paths);
+    return;
+  }
   try {
     const result = await ipc.openFiles(paths, tool, windowLabel);
     // rust sends documents:changed before replying, so the tabs are already there
@@ -60,10 +66,26 @@ export async function openPaths(paths: string[], tool: QuickToolId | null = null
   }
 }
 
+/** opens photos in the image editor with the remove background mode on each */
+async function openForCutout(paths: string[]) {
+  try {
+    const result = await ipc.openFiles(paths, null, windowLabel);
+    useCutout.getState().want(result.opened.map((d) => d.id));
+    const first = result.opened[0];
+    if (first) useDocuments.getState().activate(first.id);
+    reportSkipped(result);
+  } catch (err) {
+    fail("The photo could not be opened", err);
+  }
+}
+
 /** asks for files with the system dialog, then opens them */
 export async function pickAndOpen(tool: QuickToolId | null = null) {
   if (!inDesktopApp) return;
-  const extensions = fileKinds.flatMap((row) => row.extensions);
+  const takes = tool ? quickTool(tool)?.accepts : undefined;
+  const extensions = fileKinds
+    .filter((row) => !takes || takes.includes(row.kind))
+    .flatMap((row) => row.extensions);
   try {
     const picked = await open({
       multiple: true,
@@ -76,8 +98,16 @@ export async function pickAndOpen(tool: QuickToolId | null = null) {
   }
 }
 
-/** opens a quick tool with no files yet */
+/** opens a quick tool with no files yet. remove background has no session of its own: it
+ * works on the open picture, or asks for a photo. */
 export async function openTool(tool: QuickToolId) {
+  if (tool === "remove_background") {
+    // home shows no document, so its card always asks
+    const shown = activeDocument(useDocuments.getState());
+    if (shown?.docType === "image") await runCommand("image.remove_background");
+    else await pickAndOpen(tool);
+    return;
+  }
   await openPaths([], tool);
 }
 

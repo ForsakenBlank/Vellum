@@ -83,6 +83,7 @@ export async function commitTransform(fail: (err: unknown) => void): Promise<voi
         filter: null,
         text: null,
         style: null,
+        cutout: null,
       });
       return;
     }
@@ -104,6 +105,7 @@ export function cancelTransform() {
       filter: null,
       text: null,
       style: null,
+      cutout: null,
     })
     .catch(() => undefined);
 }

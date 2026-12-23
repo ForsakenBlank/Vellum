@@ -408,6 +408,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         filter: null,
         text: null,
         style: null,
+        cutout: null,
       })
       .catch(() => undefined),
   );
@@ -461,6 +462,7 @@ function moveTool(env: ToolEnv): ViewportTool {
           filter: null,
           text: null,
           style: null,
+          cutout: null,
         })
         .then(() => {
           commit(dx, dy);
@@ -477,6 +479,7 @@ function moveTool(env: ToolEnv): ViewportTool {
         filter: null,
         text: null,
         style: null,
+        cutout: null,
       });
     },
     key: (event) => {

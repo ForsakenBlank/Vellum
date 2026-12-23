@@ -462,7 +462,7 @@ pub fn gaussian(buf: &mut GrayBuf, sigma: f32) {
 
 /// squared euclidean distance from every cell to the nearest `true` cell (felzenszwalb
 /// and huttenlocher's linear time transform)
-fn distance_squared(mask: &[bool], w: usize, h: usize) -> Vec<f32> {
+pub(crate) fn distance_squared(mask: &[bool], w: usize, h: usize) -> Vec<f32> {
     const INF: f32 = 1e20;
     let mut d: Vec<f32> = mask.iter().map(|&m| if m { 0.0 } else { INF }).collect();
     fn pass(f: &[f32], out: &mut [f32]) {

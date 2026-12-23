@@ -510,19 +510,52 @@ pub fn shadow(
             }
         }
     }
+    // shadows are soft, so look past the grain of wood or cloth: compare small averages of
+    // the open background, and only count what is darker than its usual ups and downs
+    let sums: Vec<[f32; 4]> = seen
+        .data
+        .iter()
+        .zip(&open)
+        .map(|(v, o)| {
+            if *o {
+                [v[0], v[1], v[2], 1.0]
+            } else {
+                [0.0; 4]
+            }
+        })
+        .collect();
+    let calm = box_mean(&box_mean(&sums, w, h, 2), w, h, 2);
+    let ratio: Vec<f32> = (0..w * h)
+        .map(|i| {
+            if open[i] {
+                luma(&calm[i]) / calm[i][3].max(1e-6) / luma(&lit[i]).max(1e-3)
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let usual = 0.03 + 3.0 * spread_of(&ratio, &open);
+    // and only near the subject, fading out within about its own size
+    let covered: Vec<bool> = open.iter().map(|o| !o).collect();
+    let size = (covered.iter().filter(|c| **c).count() as f32).sqrt();
+    let far = crate::selection::distance_squared(&covered, w, h);
     let mut dark = vec![0.0f32; w * h];
     for i in 0..w * h {
         if !open[i] {
             continue;
         }
-        let (now, was) = (&seen.data[i], &lit[i]);
-        let ratio = luma(now) / luma(was).max(1e-3);
-        // a shadow is the same colour, only darker; another colour is another thing
+        // a shadow is the same colour, only darker; another colour is another thing. the
+        // darker it is, the less its colour says.
         let hue: f32 = (0..3)
-            .map(|c| (share(now, c) - share(was, c)).abs())
-            .sum::<f32>();
+            .map(|c| (share(&calm[i], c) - share(&lit[i], c)).abs())
+            .sum::<f32>()
+            * (ratio[i] * 1.5).clamp(0.0, 1.0);
         let same = 1.0 - ((hue - 0.05) / 0.1).clamp(0.0, 1.0);
-        dark[i] = ((1.0 - ratio - 0.03) / 0.97).clamp(0.0, 0.95) * same;
+        let near = 1.0 - ((far[i].sqrt() / size.max(1.0) - 0.5) / 0.5).clamp(0.0, 1.0);
+        let deep = 1.0 - ratio[i];
+        // full depth once it is clearly a shadow, so its middle is not lightened
+        let sure = ((deep - usual) / usual).clamp(0.0, 1.0);
+        dark[i] = deep.clamp(0.0, 0.95) * sure * same * near;
     }
     // only what touches the subject is its shadow
     let touching = reached(&dark, &open, w, h);
@@ -557,6 +590,26 @@ fn luma<const N: usize>(v: &[f32; N]) -> f32 {
 
 fn share<const N: usize>(v: &[f32; N], c: usize) -> f32 {
     v[c] / (v[0] + v[1] + v[2]).max(1e-3)
+}
+
+/// how much the open cells usually differ from their middle value
+fn spread_of(values: &[f32], open: &[bool]) -> f32 {
+    let middle = |mut v: Vec<f32>| {
+        let at = v.len() / 2;
+        if v.is_empty() {
+            0.0
+        } else {
+            *v.select_nth_unstable_by(at, f32::total_cmp).1
+        }
+    };
+    let seen: Vec<f32> = values
+        .iter()
+        .zip(open)
+        .filter(|(_, o)| **o)
+        .map(|(v, _)| *v)
+        .collect();
+    let centre = middle(seen.clone());
+    middle(seen.iter().map(|v| (v - centre).abs()).collect())
 }
 
 /// the dark cells joined to the subject (the cells that are not open) through dark cells
@@ -856,6 +909,34 @@ mod tests {
         assert!(s.at(180, 17)[0] < 0.02, "dark box {:?}", s.at(180, 17));
         // it reaches in under the subject's edge
         assert!(s.at(97, 105)[0] > 0.2, "{:?}", s.at(97, 105));
+    }
+
+    #[test]
+    fn grain_in_the_background_is_not_a_shadow() {
+        let subject = |x: i32, y: i32| f32::from((60..120).contains(&x) && (30..100).contains(&y));
+        let pic = picture(|x, y| {
+            if subject(x, y) > 0.0 {
+                return [0.8, 0.8, 0.9];
+            }
+            // streaky wood, with a deep shadow under the subject
+            let grain = 1.0 + 0.08 * ((y as f32 * 0.9).sin() + (x as f32 * 0.05).sin());
+            let lit = if (55..125).contains(&x) && (95..115).contains(&y) {
+                0.3
+            } else {
+                1.0
+            };
+            [0.6, 0.35, 0.2].map(|c| c * grain * lit)
+        });
+        let s = shadow(&pic, &subject, area());
+        assert!(s.at(90, 107)[0] > 0.5, "{:?}", s.at(90, 107));
+        let away: f32 = s
+            .data
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i / s.w < 25 || i % s.w > 150)
+            .map(|(_, v)| v[0])
+            .fold(0.0, f32::max);
+        assert!(away < 0.12, "grain left: {away}");
     }
 
     #[test]

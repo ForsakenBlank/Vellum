@@ -22,6 +22,8 @@ export function WarpPanel({
   onKeyDown,
   width = "w-80",
   okTooltip = "Apply the warp as one step you can undo",
+  okLabel = "OK",
+  cancelTooltip = "Leave the picture as it was. Esc",
 }: {
   title: string;
   label: string;
@@ -36,6 +38,8 @@ export function WarpPanel({
   /** a tailwind width, for panels with more to show */
   width?: string;
   okTooltip?: string;
+  okLabel?: string;
+  cancelTooltip?: string;
 }) {
   return (
     <div
@@ -67,12 +71,7 @@ export function WarpPanel({
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</div>
       <footer className="flex gap-2 border-t border-line p-3">
-        <Button
-          variant="secondary"
-          tooltip="Leave the picture as it was. Esc"
-          className="flex-1"
-          onClick={onCancel}
-        >
+        <Button variant="secondary" tooltip={cancelTooltip} className="flex-1" onClick={onCancel}>
           Cancel
         </Button>
         <Button
@@ -82,7 +81,7 @@ export function WarpPanel({
           disabled={busy}
           onClick={onOk}
         >
-          OK
+          {okLabel}
         </Button>
       </footer>
     </div>
