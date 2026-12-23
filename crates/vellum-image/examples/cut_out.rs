@@ -4,6 +4,8 @@
 //! `cargo run --release -p vellum-image --example cut_out -- <onnxruntime library>
 //! <model.onnx> <photo> <output folder> [times bigger]`
 
+#![allow(clippy::print_stdout)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;

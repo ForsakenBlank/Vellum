@@ -923,10 +923,12 @@ tests for the registry, checksum checking and tiling maths. no ui beyond the set
 #### 7b: Background remover
 
 **Done when:**
-- [ ] One click background removal into a layer mask
-- [ ] Keep and erase brushes on the mask with a live overlay
-- [ ] Edge softness, hair refine and colour decontamination
-- [ ] New background: transparent, colour, blurred original, image; shadow keep, add or remove
+- [x] One click background removal into a layer mask
+- [x] Keep and erase brushes on the mask with a live overlay
+- [x] Edge softness, hair refine and colour decontamination
+- [x] New background: transparent, colour, blurred original, image; shadow keep, add or remove
+
+Notes from 7b: the mask remembers how it was made (`Cutout` in `vellum-image/src/cutout.rs`), so 7c should merge clicks into its `touched` and `kept` rasters the way the brushes do, and 7d can call `ImageService::remove_background` per file. Tried for real with both BiRefNet models on the processor (4 cores): about 25 seconds for BiRefNet and 15 for Lite, model loading included. No graphics card was available. Keeping the photo's shadow is a heuristic and works best on plain backgrounds. Replaying a recorded Remove background in a macro needs the model run first, so phase 16 must send that record through `remove_background`. See `ARCHITECTURE.md` section 27.
 
 **Model:** Opus 5.5 · **Effort:** high
 

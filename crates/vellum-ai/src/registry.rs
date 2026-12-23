@@ -107,7 +107,7 @@ pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "birefnet-lite",
         name: "BiRefNet Lite",
-        purpose: "Removes backgrounds about four times faster than BiRefNet, with softer hair.",
+        purpose: "Removes backgrounds in a bit over half the time BiRefNet takes, with softer hair.",
         task: Task::RemoveBackground,
         step: "7b",
         default_for_task: false,

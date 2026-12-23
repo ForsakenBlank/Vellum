@@ -34,7 +34,7 @@ pub enum CutoutQuality {
     /// the cleanest edges; a big download and slower
     #[default]
     Best,
-    /// a quarter of the size and time, with softer hair
+    /// a quarter of the download and a bit over half the time, with softer hair
     Fast,
 }
 

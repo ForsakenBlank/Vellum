@@ -1091,3 +1091,58 @@ Unit tests cover the device choice, the registry rules, checksums, the store, ev
 - No real graphics card was available while building this, so CUDA, DirectML and Core ML sessions were not run; the processor path and the "card cannot start" path were, with ONNX Runtime 1.32.
 - A download cannot be interrupted while a read is blocked; cancel takes effect at the next chunk, and a stalled connection fails after 60 seconds.
 - Four models come from a mirror that states no licence of its own (see `THIRD_PARTY_LICENSES.md`, Hosting). They should move to a host Vellum controls before release.
+
+## 27. Background remover
+
+Crates: `vellum-ai` (`background.rs`), `vellum-image` (`matte.rs`, `cutout.rs`, `service/cutout.rs`). Window: `ui/src/workspaces/image/cutout/`. Step 7b.
+
+```
+ remove_background (a job) ── SubjectFinder ── BiRefNet at 1024 by 1024 ── Matte
+                                                                            │
+ Cutout, kept on the layer mask                                             ▼
+   found ── refine (edge, hair) ── times (1 - touched), plus kept ── the layer mask
+   colors, shadow: worked out from the mask and the picture, drawn with the layer
+   background: the id of an ordinary layer below; an added shadow is a layer style
+```
+
+### A mask that remembers how it was made
+
+The result is an ordinary layer mask, so every tool that knows masks works on it. `LayerMask.cutout` holds what is needed to work it out again: the mask the model found, the settings, and what the brushes did.
+
+- **Brush strokes fold into two rasters.** A keep or erase stroke of coverage `c` changes `touched` to `touched + (1 - touched) c` and `kept` towards 1 or 0 by `c`. The mask is `refined * (1 - touched) + kept`, which is exactly what painting the strokes one after another gives, whatever `refined` is. So a slider can redo the edge under any number of strokes without replaying them.
+- **Stamps say whether it still fits.** `made` is the stamp (raster id and tile revisions) of the mask the cutout made. If something else painted the mask since, `Cutout::of` starts afresh from the mask as it is now, with the sliders at rest, so nothing is lost. `taken` is the stamp of the pixels the edge colours came from; when the pixels change, the colours are dropped rather than showing as a rim of the old picture. Commands that move a layer or the whole canvas move the cutout's rasters too and mark it as fitting again (`in_step`, `settle`, `Edit::MOVES_CANVAS`). A free transform moves the colours and shadow, but the found mask starts afresh.
+- **Edge colours are drawn, not written into the layer.** They are a small raster over the edge pixels only, put on top of the layer's own pixels in `compose` before the mask. Deleting or switching off the mask brings the untouched photo back. The kept shadow is a grey raster drawn as black under the layer.
+- Files and autosave store all of it (`CutoutState`). A PSD gets the same look in plain pixels.
+
+### The maths (`matte.rs`)
+
+- **Edge and hair:** a guided filter with a colour guide. The mask from the model is about a thousand pixels wide, so on a big photo its edge is blurry by several pixels; the filter fits it to the photo's own edges. The hair setting widens how far it looks. The fit is worked out on a grid of averaged cells (at most 1.5 million) and applied at full size.
+- **Clean colours:** blur fusion (Forte's fast foreground estimation): the subject's and background's nearby colours are averaged, weighted by how sure each pixel is, and the pixel's own detail is added back.
+- **Kept shadow:** the lit background is estimated with a wide average that learns to skip dark spots. What is darker than the background's usual ups and downs, about the same hue, near the subject and joined to it counts as shadow. It is a heuristic: a dark object touching the subject can be taken for one.
+- **Blurred background:** the subject is filled in from around it first, so it does not glow out from behind itself.
+- **Only near the edge.** Blocks of 128 pixels with no edge near them are skipped (`Near`). On a 23 megapixel photo a slider step takes about 0.4 seconds on 4 cores, and 0.05 to 0.1 seconds at one megapixel.
+
+### Commands and the job
+
+`image.cutout.remove`, `.start` (by hand), `.set`, `.stroke` and `.clear_paint` are normal undoable edits; a drag of one slider is one step. `Cmd::ahead` runs a slow edit on a copy of the document and puts the result in place if the document is still the same, or runs it again if not. The job refuses to put a mask on a layer that changed while the model worked.
+
+`SubjectFinder` is a trait, so tests use a finder that needs no model. `AiService` implements it: it waits for the model, showing the download as the job's progress, runs it with the usual fallbacks, and stops a run already in progress within a moment of a cancel (`RunOptions::terminate`).
+
+### The mode in the window
+
+`PreviewRequest.cutout` picks a view, drawn by the engine, so strokes show in all of them at once. The panel shows changes straight away and sends only the newest settings (`settingsQueue.ts`). Every change is already a step on the document, so Done only closes the panel. Cancel checks out the history step the mode opened on, and its toast can go back.
+
+A photo opened from the home card opens as a normal image document; `cutoutStore.wanted` tells its workspace to open the mode once the picture has loaded.
+
+### Alternatives considered
+
+- *Replacing the layer's pixels with clean colours.* Simpler to draw, but deleting the mask would then show smudged edges, and the promise is that pixels are never changed.
+- *Edge colours or the shadow as layers of their own.* Easy to see, but dragging the subject would leave them behind.
+- *Keeping every stroke and replaying them after each slider move.* Slower with each stroke, for the same result.
+
+### Known limits
+
+- Tried with ONNX Runtime 1.32 on the processor only. BiRefNet needs several gigabytes of memory while it runs.
+- Large layers use a lot of memory while the mode is open. A layer over 200 megapixels is refused.
+- The blurred background and kept shadow are worked out when they are picked, not again after each brush stroke.
+- A recorded Remove background cannot replay on its own, because commands do not run models.

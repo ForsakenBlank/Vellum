@@ -4,6 +4,24 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7b: background remover (2026-12-23)
+
+Added
+
+- Remove background: one click (Ctrl Shift K, the Image menu, the button under the layers, or the palette) finds the subject of the current layer with BiRefNet and hides the rest with a layer mask. It runs on this computer as a job with progress and a stop button, and the layer's own pixels are never changed. A faster, smaller model can be picked instead.
+- A mode beside the picture to decide what stays: the mask as a red overlay, the subject on a checkerboard or a flat colour, the original, and the finished result (F goes through them). A keep brush and an erase brush paint the mask; X swaps them, and holding Alt swaps them for one stroke.
+- Edge softness from a hard cut to a fade, hair and fur, and clean colours, which takes the old background's tint out of the edge.
+- New backgrounds: none, a colour, the photo's own background out of focus (with no trace of the subject in it), or a picture. Shadows: none, the one from the photo, or a new drop shadow.
+- Everything stays adjustable. The sliders still work after painting, undo, moving the layer, and saving and opening the file. Closing the mode keeps the cutout; Cancel puts the picture back and offers to bring the cutout back.
+- When no subject is found, or the AI tools are off, the same brushes cut out by hand.
+- The Remove background card on the home screen opens this mode. Drop photos on it, or click it to pick one.
+
+Changed
+
+- Slow image edits can run on a copy of the document first, so nothing else waits for them.
+- Waiting for a model shows its download progress in the job that needs it, and stopping that job stops the download too.
+- A layer with both a mask and a style is saved to Photoshop files with the two drawn together. Before, the mask cut off the layer's drop shadow.
+
 ### Phase 7, step 7a: AI runtime and model manager (2026-12-16)
 
 Added
