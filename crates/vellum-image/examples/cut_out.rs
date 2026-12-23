@@ -99,7 +99,7 @@ fn main() -> Result<(), String> {
         &view(CutoutView::Overlay, [1.0; 3]),
         &out.join("overlay.png"),
     )?;
-    let mut set = |doc: &mut ImageDocument, name: &str, settings: CutoutSettings| {
+    let set = |doc: &mut ImageDocument, name: &str, settings: CutoutSettings| {
         timed(name, || SetCutout::new(id, settings, None).run(doc))
     };
     let base = CutoutSettings::default();

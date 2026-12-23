@@ -502,11 +502,22 @@ impl Raster {
     /// changes every pixel inside `rect` in place, tiles in parallel. `f` gets the pixel's
     /// document position and its values.
     pub fn update(&mut self, rect: IRect, f: impl Fn(i32, i32, &mut [f32]) + Sync) {
+        self.update_where(rect, |_| true, f);
+    }
+
+    /// like [`Raster::update`], but leaves tiles alone that `wanted` says no to
+    pub fn update_where(
+        &mut self,
+        rect: IRect,
+        wanted: impl Fn((i32, i32)) -> bool,
+        f: impl Fn(i32, i32, &mut [f32]) + Sync,
+    ) {
         let n = self.channels.n();
         if rect.is_empty() {
             return;
         }
-        let keys = tiles_under(rect);
+        let mut keys = tiles_under(rect);
+        keys.retain(|k| wanted(*k));
         let mut work: Vec<((i32, i32), Option<Tile>)> =
             keys.iter().map(|k| (*k, self.tiles.remove(k))).collect();
         let (depth, channels, fill) = (self.depth, self.channels, self.fill);

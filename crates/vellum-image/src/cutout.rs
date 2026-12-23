@@ -15,10 +15,12 @@
 //! while the mask is on, move with it, and go when the mask is deleted. a new background
 //! is an ordinary layer below, and an added drop shadow is an ordinary layer style.
 
+use std::collections::HashSet;
 use std::hash::Hasher;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_ai::Matte;
@@ -32,7 +34,7 @@ use crate::flatten;
 use crate::format::stamp;
 use crate::matte::{self, EdgeColors, Refine};
 use crate::paint::{BrushSettings, BrushTool, Stroke, StrokePoint};
-use crate::raster::{Depth, Raster};
+use crate::raster::{Depth, Raster, tile_rect, tiles_under};
 use crate::selection::{ColorBuf, GrayBuf};
 use crate::smart::SmartObject;
 use crate::styles::{Blend, LayerStyle, Shadow};
@@ -486,7 +488,6 @@ pub fn subject(doc: &ImageDocument, id: LayerId) -> Result<&Layer, String> {
 
 /// the picture averaged down to `w` by `h`, for a model
 pub fn draw_at(pic: &ColorBuf, w: u32, h: u32) -> Vec<f32> {
-    use rayon::prelude::*;
     let mut out = vec![0.0; (w * h * 3) as usize];
     let rect = pic.rect;
     let span = |i: u32, n: u32, of: u32| {
@@ -524,7 +525,8 @@ pub struct Found {
     pub stamp: u64,
 }
 
-fn mask_of(cut: &Cutout, pic: &ColorBuf, depth: Depth) -> Raster {
+/// the mask a cutout makes, as a raster and as the plain values the rest is worked out from
+fn mask_of(cut: &Cutout, pic: &ColorBuf, depth: Depth) -> (Raster, GrayBuf) {
     let rect = pic.rect;
     let found = GrayBuf::from_raster(&cut.found, rect);
     let mut refined = matte::refine(
@@ -537,19 +539,26 @@ fn mask_of(cut: &Cutout, pic: &ColorBuf, depth: Depth) -> Raster {
         },
     );
     if cut.painted() {
-        let touched = cut.touched.read(rect);
-        let kept = cut.kept.read(rect);
-        for ((v, t), k) in refined.data.iter_mut().zip(&touched).zip(&kept) {
+        let area = cut.touched.content_bounds().intersect(&rect);
+        let touched = cut.touched.read(area);
+        let kept = cut.kept.read(area);
+        for (n, (t, k)) in touched.iter().zip(&kept).enumerate() {
+            let (x, y) = (n as u32 % area.w, n as u32 / area.w);
+            let row = (area.y - rect.y) as usize + y as usize;
+            let at = row * rect.w as usize + (area.x - rect.x) as usize + x as usize;
+            let v = &mut refined.data[at];
             *v = (*v * (1.0 - t) + k).clamp(0.0, 1.0);
         }
     }
     let mut out = Raster::gray(depth, cut.found.fill());
     out.write(rect, &refined.data);
-    out
+    (out, refined)
 }
 
 /// takes the edge colours over `area` afresh, leaving the rest as they are
-fn take_colors(cut: &mut Cutout, layer: &Layer, mask: &Raster, pic: &ColorBuf, area: IRect) {
+///
+/// `mask` holds the mask's values at least as far around `area` as [`colors_reach`]
+fn take_colors(cut: &mut Cutout, layer: &Layer, mask: &GrayBuf, pic: &ColorBuf, area: IRect) {
     let amount = cut.settings.decontaminate;
     cut.taken = content_stamp(layer);
     if amount <= 0.0 {
@@ -558,39 +567,61 @@ fn take_colors(cut: &mut Cutout, layer: &Layer, mask: &Raster, pic: &ColorBuf, a
     }
     let depth = match layer.raster() {
         Some(r) => r.depth(),
-        None => mask.depth(),
+        None => match &layer.content {
+            Content::Smart(s) => s.source.depth(),
+            _ => Depth::U8,
+        },
     };
     let area = area.intersect(&pic.rect);
     if area.is_empty() {
         return;
     }
     let reach = EdgeColors::reach(pic.rect);
-    let around = area.expand((reach * 4.0) as i32 + 1).intersect(&pic.rect);
-    let alpha = |x: i32, y: i32| mask.get(x, y, 0);
+    let around = colors_reach(area, pic);
+    let alpha = |x: i32, y: i32| mask.get(x, y);
     let near = EdgeColors::gather(pic, &alpha, around, reach);
     let own = layer.raster();
     let mut out = cut.colors.take().unwrap_or_else(|| Raster::rgba(depth));
-    out.update(area, |x, y, px| {
-        let a = alpha(x, y);
-        let [r, g, b, seen] = pic.get(x, y);
-        if !matte::on_edge(a) || seen < 0.999 {
-            px.fill(0.0);
-            return;
-        }
-        let clean = near.clean(x, y, [r, g, b], a);
-        for (c, v) in [r, g, b].into_iter().enumerate() {
-            // as a change to the layer's own value, so deep documents keep their depth
-            let now = own.map_or_else(|| from_view(v, depth), |o| o.get(x, y, c));
-            let change = from_view(clean[c], depth) - from_view(v, depth);
-            px[c] = (now + change * amount).max(0.0);
-        }
-        px[3] = 1.0;
-    });
+    // tiles the edge does not touch have nothing to replace
+    let edge: HashSet<(i32, i32)> = tiles_under(area)
+        .into_par_iter()
+        .filter(|&(tx, ty)| {
+            let t = tile_rect(tx, ty).intersect(&area);
+            out.tile(tx, ty).is_some()
+                || (t.y..t.bottom()).any(|y| (t.x..t.right()).any(|x| matte::on_edge(alpha(x, y))))
+        })
+        .collect();
+    out.update_where(
+        area,
+        |key| edge.contains(&key),
+        |x, y, px| {
+            let a = alpha(x, y);
+            let [r, g, b, seen] = pic.get(x, y);
+            if !matte::on_edge(a) || seen < 0.999 {
+                px.fill(0.0);
+                return;
+            }
+            let clean = near.clean(x, y, [r, g, b], a);
+            for (c, v) in [r, g, b].into_iter().enumerate() {
+                // as a change to the layer's own value, so deep documents keep their depth
+                let now = own.map_or_else(|| from_view(v, depth), |o| o.get(x, y, c));
+                let change = from_view(clean[c], depth) - from_view(v, depth);
+                px[c] = (now + change * amount).max(0.0);
+            }
+            px[3] = 1.0;
+        },
+    );
     cut.colors = Some(out);
 }
 
-fn find_shadow(mask: &Raster, pic: &ColorBuf) -> Raster {
-    let grid = matte::shadow(pic, &|x, y| mask.get(x, y, 0), pic.rect);
+/// the part of the mask that has a say in the edge colours of `area`
+fn colors_reach(area: IRect, pic: &ColorBuf) -> IRect {
+    let reach = EdgeColors::reach(pic.rect);
+    area.expand((reach * 4.0) as i32 + 1).intersect(&pic.rect)
+}
+
+fn find_shadow(mask: &GrayBuf, pic: &ColorBuf) -> Raster {
+    let grid = matte::shadow(pic, &|x, y| mask.get(x, y), pic.rect);
     let mut out = empty_gray();
     out.update(pic.rect, |x, y, v| v[0] = grid.at(x, y)[0]);
     out
@@ -601,7 +632,7 @@ fn set_background(
     doc: &mut ImageDocument,
     id: LayerId,
     cut: &mut Cutout,
-    mask: &Raster,
+    mask: &GrayBuf,
     file: Option<(Raster, u32, u32)>,
 ) -> Result<(), String> {
     let old = cut.background.filter(|b| doc.layer(*b).is_some());
@@ -620,8 +651,7 @@ fn set_background(
         ),
         CutoutBackground::Blur { amount } => {
             let pic = picture(doc, id)?;
-            let grid =
-                matte::blurred_background(&pic, &|x, y| mask.get(x, y, 0), pic.rect, *amount);
+            let grid = matte::blurred_background(&pic, &|x, y| mask.get(x, y), pic.rect, *amount);
             let mut r = Raster::rgba(depth);
             r.update(pic.rect, |x, y, px| {
                 let [a, b, c] = grid.at(x, y).map(|v| from_view(v, depth));
@@ -728,7 +758,7 @@ fn build_all(
     file: Option<(Raster, u32, u32)>,
 ) -> Result<(), String> {
     let pic = picture(doc, id)?;
-    let mask = mask_of(&cut, &pic, doc.depth);
+    let (raster, mask) = mask_of(&cut, &pic, doc.depth);
     let layer = subject(doc, id)?.clone();
     cut.colors = None;
     take_colors(&mut cut, &layer, &mask, &pic, pic.rect);
@@ -738,7 +768,7 @@ fn build_all(
     {
         set_background(doc, id, &mut cut, &mask, file)?;
     }
-    put_mask(doc, id, mask, cut);
+    put_mask(doc, id, raster, cut);
     doc.active = Some(id);
     doc.target = EditTarget::Pixels;
     Ok(())
@@ -908,25 +938,33 @@ impl Edit for SetCutout {
             .as_ref()
             .map(|m| m.raster.clone())
             .ok_or("Remove the layer's background first.")?;
-        if edge {
-            mask = mask_of(&cut, picture(doc, id)?.as_ref(), doc.depth);
-        }
-        if edge || colors {
-            let pic = picture(doc, id)?;
-            cut.colors = None;
-            take_colors(&mut cut, &layer, &mask, &pic, pic.rect);
-        }
-        if matches!(next.shadow, CutoutShadow::Keep { .. }) {
-            if cut.shadow.is_none() {
-                cut.shadow = Some(find_shadow(&mask, picture(doc, id)?.as_ref()));
-            }
-        } else {
-            cut.shadow = None;
-        }
         // a background layer deleted by hand comes back when a background is picked again
         let gone = cut.background.is_some_and(|b| doc.layer(b).is_none());
-        if background || (gone && next.background != CutoutBackground::Transparent) {
-            set_background(doc, id, &mut cut, &mask, self.file.clone())?;
+        let place = background || (gone && next.background != CutoutBackground::Transparent);
+        let keep = matches!(next.shadow, CutoutShadow::Keep { .. });
+        let blur = place && matches!(next.background, CutoutBackground::Blur { .. });
+        // colours, shadows and blurred backgrounds need the picture; the rest does not
+        let mut values = GrayBuf::new(IRect::EMPTY);
+        if edge || colors || blur || (keep && cut.shadow.is_none()) {
+            let pic = picture(doc, id)?;
+            if edge {
+                (mask, values) = mask_of(&cut, &pic, doc.depth);
+            } else {
+                values = GrayBuf::from_raster(&mask, pic.rect);
+            }
+            if edge || colors {
+                cut.colors = None;
+                take_colors(&mut cut, &layer, &values, &pic, pic.rect);
+            }
+            if keep && cut.shadow.is_none() {
+                cut.shadow = Some(find_shadow(&values, &pic));
+            }
+        }
+        if !keep {
+            cut.shadow = None;
+        }
+        if place {
+            set_background(doc, id, &mut cut, &values, self.file.clone())?;
         }
         if shadow && let Some(l) = doc.layer_mut(id) {
             style_shadow(l, &was.shadow, &next.shadow);
@@ -1078,8 +1116,11 @@ impl Edit for CutoutStroke {
         if cut.settings.decontaminate > 0.0 {
             let pic = picture(doc, id)?;
             // colours near the stroke change with the mask it changed
-            let near = area.expand(EdgeColors::reach(pic.rect) as i32);
-            take_colors(&mut cut, &layer, &result, &pic, near);
+            let near = area
+                .expand(EdgeColors::reach(pic.rect) as i32)
+                .intersect(&pic.rect);
+            let values = GrayBuf::from_raster(&result, colors_reach(near, &pic));
+            take_colors(&mut cut, &layer, &values, &pic, near);
         }
         put_mask(doc, id, result, cut);
         Ok(())
@@ -1107,10 +1148,10 @@ impl Edit for ClearCutoutPaint {
         cut.touched = empty_gray();
         cut.kept = empty_gray();
         let pic = picture(doc, id)?;
-        let mask = mask_of(&cut, &pic, doc.depth);
+        let (raster, mask) = mask_of(&cut, &pic, doc.depth);
         cut.colors = None;
         take_colors(&mut cut, &layer, &mask, &pic, pic.rect);
-        put_mask(doc, id, mask, cut);
+        put_mask(doc, id, raster, cut);
         Ok(())
     }
 }

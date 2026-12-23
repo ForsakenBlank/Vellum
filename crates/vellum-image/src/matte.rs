@@ -30,6 +30,17 @@ pub struct Grid<const N: usize> {
 impl<const N: usize> Grid<N> {
     /// averages `f` over each cell
     pub fn average(rect: IRect, step: u32, f: impl Fn(i32, i32) -> [f32; N] + Sync) -> Self {
+        Self::average_unless(rect, step, |_, _| None, f)
+    }
+
+    /// like [`Grid::average`], but a cell takes the value `known` gives for its first
+    /// pixel when there is one, without looking at the rest
+    fn average_unless(
+        rect: IRect,
+        step: u32,
+        known: impl Fn(i32, i32) -> Option<[f32; N]> + Sync,
+        f: impl Fn(i32, i32) -> [f32; N] + Sync,
+    ) -> Self {
         let step = step.max(1);
         let (w, h) = (
             rect.w.div_ceil(step).max(1) as usize,
@@ -42,6 +53,10 @@ impl<const N: usize> Grid<N> {
             for (cx, out) in row.iter_mut().enumerate() {
                 let x0 = rect.x + (cx as u32 * step) as i32;
                 let x1 = (x0 + step as i32).min(rect.right());
+                if let Some(v) = known(x0, y0) {
+                    *out = v;
+                    continue;
+                }
                 for y in y0..y1 {
                     for x in x0..x1 {
                         let v = f(x, y);
@@ -275,24 +290,160 @@ pub fn refine(found: &GrayBuf, picture: &ColorBuf, how: Refine) -> GrayBuf {
 }
 
 /// about a gaussian of this radius. fractions of a pixel fade in, so a slider moves
-/// smoothly.
+/// smoothly. only the parts near an edge are worked out; flat parts would not change.
 fn blur_gray(buf: &GrayBuf, radius: f32) -> GrayBuf {
-    let (w, h) = (buf.rect.w as usize, buf.rect.h as usize);
-    let src: Vec<[f32; 1]> = buf.data.iter().map(|v| [*v]).collect();
-    let (low, part) = (radius.floor(), radius.fract());
-    let a = soften(&src, w, h, low as usize);
-    let data = if part > 0.0 {
-        let b = soften(&src, w, h, low as usize + 1);
-        a.iter()
-            .zip(&b)
-            .map(|(a, b)| a[0] + (b[0] - a[0]) * part)
-            .collect()
-    } else {
-        a.iter().map(|v| v[0]).collect()
+    let step = (radius / 4.0).floor().max(1.0) as u32;
+    let near = Near::edges(buf, radius * 3.0 + 3.0 + step as f32);
+    let mut out = buf.clone();
+    let mixed = |src: &Grid<1>, radius: f32| {
+        let a = src.blurred(radius.floor() as usize);
+        let part = radius.fract();
+        if part <= 0.0 {
+            return a;
+        }
+        let b = src.blurred(radius.floor() as usize + 1);
+        let data = a
+            .data
+            .iter()
+            .zip(&b.data)
+            .map(|(a, b)| [a[0] + (b[0] - a[0]) * part])
+            .collect();
+        src.with(data)
     };
-    GrayBuf {
-        rect: buf.rect,
-        data,
+    if step > 1 {
+        // a wide blur has no fine detail, so a smaller copy holds all of it
+        let small = Grid::<1>::average(buf.rect, step, |x, y| [buf.get(x, y)]);
+        // a window of 2r + 1 pixels, counted in cells
+        let small = mixed(&small, ((2.0 * radius + 1.0) / step as f32 - 1.0) / 2.0);
+        near.fill(&mut out, |x, y| small.at(x, y)[0]);
+        return out;
+    }
+    let margin = (radius * 3.0).ceil() as i32 + 3;
+    near.fill_blocks(&mut out, |block| {
+        let around = block.expand(margin).intersect(&buf.rect);
+        let part = Grid {
+            rect: around,
+            step: 1,
+            w: around.w as usize,
+            h: around.h as usize,
+            data: (around.y..around.bottom())
+                .flat_map(|y| (around.x..around.right()).map(move |x| [buf.get(x, y)]))
+                .collect(),
+        };
+        let part = mixed(&part, radius);
+        (block.y..block.bottom())
+            .flat_map(|y| (block.x..block.right()).map(move |x| (x, y)))
+            .map(|(x, y)| part.data[(y - around.y) as usize * part.w + (x - around.x) as usize][0])
+            .collect()
+    });
+    out
+}
+
+/// the blocks of a mask that have an edge in or near them. most of a big picture is well
+/// inside or well outside the subject, and nothing needs working out there.
+struct Near {
+    rect: IRect,
+    w: usize,
+    hit: Vec<bool>,
+}
+
+const BLOCK: u32 = 128;
+
+impl Near {
+    /// blocks with an edge within `reach` pixels
+    fn edges(mask: &GrayBuf, reach: f32) -> Self {
+        let rect = mask.rect;
+        let (w, h) = (
+            rect.w.div_ceil(BLOCK).max(1) as usize,
+            rect.h.div_ceil(BLOCK).max(1) as usize,
+        );
+        let mut out = Self {
+            rect,
+            w,
+            hit: vec![false; w * h],
+        };
+        // 0 all outside, 1 all inside, 2 some of both
+        let kind: Vec<u8> = (0..w * h)
+            .into_par_iter()
+            .map(|i| {
+                let b = out.block(i);
+                let (mut lo, mut hi) = (1.0f32, 0.0f32);
+                for y in b.y..b.bottom() {
+                    let row = (y - rect.y) as usize * rect.w as usize;
+                    let from = row + (b.x - rect.x) as usize;
+                    for v in &mask.data[from..from + b.w as usize] {
+                        lo = lo.min(*v);
+                        hi = hi.max(*v);
+                    }
+                }
+                if hi < 0.005 {
+                    0
+                } else if lo > 0.995 {
+                    1
+                } else {
+                    2
+                }
+            })
+            .collect();
+        let far = (reach / BLOCK as f32).ceil().max(1.0) as usize;
+        let hit = (0..w * h)
+            .into_par_iter()
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let own = kind[i];
+                (y.saturating_sub(far)..=(y + far).min(h - 1)).any(|yy| {
+                    (x.saturating_sub(far)..=(x + far).min(w - 1)).any(|xx| {
+                        let k = kind[yy * w + xx];
+                        k == 2 || k != own
+                    })
+                })
+            })
+            .collect();
+        out.hit = hit;
+        out
+    }
+
+    fn block(&self, i: usize) -> IRect {
+        let (x, y) = ((i % self.w) as u32 * BLOCK, (i / self.w) as u32 * BLOCK);
+        IRect::new(self.rect.x + x as i32, self.rect.y + y as i32, BLOCK, BLOCK)
+            .intersect(&self.rect)
+    }
+
+    #[inline]
+    fn has(&self, x: i32, y: i32) -> bool {
+        let (bx, by) = (
+            (x - self.rect.x) as usize / BLOCK as usize,
+            (y - self.rect.y) as usize / BLOCK as usize,
+        );
+        self.hit[by * self.w + bx]
+    }
+
+    /// replaces the values of every near block, worked out side by side
+    fn fill_blocks(&self, out: &mut GrayBuf, f: impl Fn(IRect) -> Vec<f32> + Sync) {
+        let done: Vec<(IRect, Vec<f32>)> = (0..self.hit.len())
+            .into_par_iter()
+            .filter(|i| self.hit[*i])
+            .map(|i| {
+                let b = self.block(i);
+                (b, f(b))
+            })
+            .collect();
+        for (b, values) in done {
+            for (n, line) in values.chunks_exact(b.w as usize).enumerate() {
+                let row = (b.y - self.rect.y) as usize + n;
+                let from = row * self.rect.w as usize + (b.x - self.rect.x) as usize;
+                out.data[from..from + line.len()].copy_from_slice(line);
+            }
+        }
+    }
+
+    fn fill(&self, out: &mut GrayBuf, f: impl Fn(i32, i32) -> f32 + Sync) {
+        self.fill_blocks(out, |b| {
+            (b.y..b.bottom())
+                .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
+                .map(|(x, y)| f(x, y))
+                .collect()
+        });
     }
 }
 
@@ -308,7 +459,9 @@ fn follow(found: &GrayBuf, picture: &ColorBuf, reach: f32) -> GrayBuf {
     let step = step_for(rect, reach / 6.0);
     let radius = (reach / step as f32).round().max(1.0) as usize;
     // colour, mask, mask times colour, colour times colour
-    let grid = Grid::<4>::average(rect, step, |x, y| {
+    let near = Near::edges(found, reach * 2.0 + step as f32 * 2.0);
+    let flat = |x: i32, y: i32| (!near.has(x, y)).then(|| [0.0, 0.0, 0.0, found.get(x, y)]);
+    let grid = Grid::<4>::average_unless(rect, step, flat, |x, y| {
         let [r, g, b, _] = picture.get(x, y);
         [r, g, b, found.get(x, y)]
     });
@@ -336,21 +489,16 @@ fn follow(found: &GrayBuf, picture: &ColorBuf, reach: f32) -> GrayBuf {
     let means = box_mean(&products, grid.w, grid.h, radius);
     let line: Vec<[f32; 4]> = means.par_iter().map(fit).collect();
     let line = grid.with(box_mean(&line, grid.w, grid.h, radius));
-    let mut out = GrayBuf::new(rect);
-    out.data
-        .par_chunks_mut(rect.w as usize)
-        .enumerate()
-        .for_each(|(row, values)| {
-            let y = rect.y + row as i32;
-            for (col, o) in values.iter_mut().enumerate() {
-                let x = rect.x + col as i32;
-                let [a0, a1, a2, b] = line.at(x, y);
-                let [r, g, bl, _] = picture.get(x, y);
-                let v = a0 * r + a1 * g + a2 * bl + b;
-                // the fit leaves a faint haze over flat areas; take it off both ends
-                *o = ((v - 0.04) / 0.92).clamp(0.0, 1.0);
-            }
-        });
+    // away from the edge the answer is plainly in or out
+    let mut out = found.clone();
+    out.data.par_iter_mut().for_each(|v| *v = v.round());
+    near.fill(&mut out, |x, y| {
+        let [a0, a1, a2, b] = line.at(x, y);
+        let [r, g, bl, _] = picture.get(x, y);
+        let v = a0 * r + a1 * g + a2 * bl + b;
+        // the fit leaves a faint haze over flat areas; take it off both ends
+        ((v - 0.04) / 0.92).clamp(0.0, 1.0)
+    });
     out
 }
 
@@ -813,6 +961,37 @@ mod tests {
         // sure areas stay sure
         let done = at(0.6);
         assert!(done.get(100, 80) > 0.99 && done.get(5, 5) < 0.01);
+    }
+
+    #[test]
+    fn skipping_the_flat_parts_does_not_change_the_edge() {
+        // big enough for blocks with no edge anywhere near them
+        let rect = IRect::of_size(1500, 700);
+        let cover = |x: i32, y: i32| {
+            (0.5 + (90.0 - (x as f32 - 200.0).hypot(y as f32 - 300.0)) / 12.0).clamp(0.0, 1.0)
+        };
+        let mut mask = GrayBuf::new(rect);
+        for (i, v) in mask.data.iter_mut().enumerate() {
+            *v = cover(i as i32 % 1500, i as i32 / 1500);
+        }
+        let near = Near::edges(&mask, 40.0);
+        assert!(near.has(200, 210) && !near.has(1400, 300));
+        let skipped = near.hit.iter().filter(|h| !**h).count();
+        assert!(skipped * 2 > near.hit.len(), "{skipped} skipped");
+        // the narrow blur works in blocks and the wide one on a smaller copy; both must
+        // come out like a blur of the whole mask
+        for radius in [3.0f32, 20.0] {
+            let fast = blur_gray(&mask, radius);
+            let src: Vec<[f32; 1]> = mask.data.iter().map(|v| [*v]).collect();
+            let whole = soften(&src, 1500, 700, radius as usize);
+            let worst = fast
+                .data
+                .iter()
+                .zip(&whole)
+                .map(|(a, b)| (a - b[0]).abs())
+                .fold(0.0, f32::max);
+            assert!(worst < 0.02, "radius {radius}: off by {worst}");
+        }
     }
 
     #[test]
