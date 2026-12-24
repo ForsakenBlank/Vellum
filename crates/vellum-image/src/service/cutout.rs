@@ -130,7 +130,11 @@ impl ImageService {
     }
 
     /// any picture file vellum can open, not only what the image crate reads
-    fn read_background(&self, path: &Path, depth: Depth) -> Result<(Raster, u32, u32), String> {
+    pub(super) fn read_background(
+        &self,
+        path: &Path,
+        depth: Depth,
+    ) -> Result<(Raster, u32, u32), String> {
         let mut pic = picture::decode(path, DecodeOptions::default(), self.inner.media.ffmpeg())
             .map_err(|err| format!("The background picture could not be opened. {err}"))?;
         if pic.frames.is_empty() {

@@ -298,8 +298,8 @@ app_commands! {
     GifTools = "tool.gif_tools", "Quick tools", "GIF tools",
         "Edit a GIF frame by frame, make it smaller, split it into pictures or turn it into a video.",
         |ctx| { ui(ctx, "tool.gif_tools") }
-    RemoveBackground = "tool.remove_background", "Quick tools", "Remove background from a photo",
-        "Pick a photo and cut out its subject.",
+    RemoveBackground = "tool.remove_background", "Quick tools", "Remove background from photos",
+        "Cut the subject out of one photo, or a whole batch.",
         |ctx| { ui(ctx, "tool.remove_background") }
     Convert = "tool.convert", "Quick tools", "Convert",
         "Change a file to another format.",

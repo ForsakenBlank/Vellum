@@ -108,6 +108,16 @@ pub async fn image_remove_background(
     .await
 }
 
+/// opens the layers behind a batch result, to fix its mask
+#[tauri::command]
+pub async fn image_batch_fix(
+    state: State<'_, AppState>,
+    job: JobId,
+    window: String,
+) -> IpcResult<DocumentInfo> {
+    off_main(&state, move |images| images.open_batch_result(job, &window)).await
+}
+
 /// changes a cutout's edge, colours, new background or shadow
 #[tauri::command]
 pub async fn image_cutout_set(

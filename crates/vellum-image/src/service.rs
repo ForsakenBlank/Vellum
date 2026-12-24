@@ -139,6 +139,8 @@ struct Inner {
     finder: Mutex<Option<Arc<dyn vellum_ai::SubjectFinder>>>,
     /// what click to select knows about the layers it looked at
     looks: Mutex<objects::Looks>,
+    /// open fixes of batch results, by their id: where saving them writes the result
+    fixes: Mutex<HashMap<String, batch::FixLink>>,
 }
 
 /// the smart object an "edit contents" document came from
@@ -181,8 +183,10 @@ impl ImageService {
                 contents: Mutex::default(),
                 finder: Mutex::default(),
                 looks: Mutex::default(),
+                fixes: Mutex::default(),
             }),
         };
+        let _ = std::fs::remove_dir_all(service.batch_folder());
         let opener = service.clone();
         app.set_opener(
             Workspace::Image,
@@ -222,6 +226,10 @@ impl ImageService {
                             .lock()
                             .retain(|id, _| open.contains(&id.as_str()));
                         me.inner.looks.lock().forget_closed(&open);
+                        me.inner
+                            .fixes
+                            .lock()
+                            .retain(|id, _| open.contains(&id.as_str()));
                     }
                 }
             });
@@ -398,6 +406,10 @@ impl ImageService {
             self.save_contents(id, &link)?;
             return Ok(SaveOutcome::Started);
         }
+        let fix = self.inner.fixes.lock().get(id).cloned();
+        if let Some(fix) = fix {
+            return self.save_fix(id, &fix);
+        }
         let info = self.app().documents.info(id).map_err(failed)?;
         match info.path.map(PathBuf::from) {
             Some(path)
@@ -423,6 +435,7 @@ impl ImageService {
             path.with_extension("vellum")
         };
         let job = self.save_to(id, &path)?;
+        self.inner.fixes.lock().remove(id);
         Ok(job)
     }
 
@@ -879,6 +892,7 @@ impl ImageService {
     }
 }
 
+pub mod batch;
 pub mod cutout;
 pub mod objects;
 pub mod tools;

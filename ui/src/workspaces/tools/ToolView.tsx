@@ -11,12 +11,14 @@ import { Convert } from "./Convert";
 import { ExportToSize } from "./ExportToSize";
 import { GifMaker } from "./GifMaker";
 import { GifTools } from "./GifTools";
+import { RemoveBackground } from "./RemoveBackground";
 
 const views: Record<RunnableTool, (props: { doc: DocumentInfo }) => React.JSX.Element> = {
   export_to_size: ExportToSize,
   video_to_gif: GifMaker,
   gif_tools: GifTools,
   convert: Convert,
+  remove_background: RemoveBackground,
 };
 
 /** a quick tool session: its header, then the tool itself */

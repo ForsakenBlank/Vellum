@@ -860,9 +860,9 @@
     },
     {
       "category": "Quick tools",
-      "description": "Pick a photo and cut out its subject.",
+      "description": "Cut the subject out of one photo, or a whole batch.",
       "kind": "tool.remove_background",
-      "title": "Remove background from a photo"
+      "title": "Remove background from photos"
     },
     {
       "category": "Quick tools",

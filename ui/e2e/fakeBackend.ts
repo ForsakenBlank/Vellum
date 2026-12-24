@@ -64,7 +64,13 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
   };
   const kinds = fileKinds as { kind: string; workspace: string; extensions: string[] }[];
   const KEY = "vellum.fake";
-  const runnable = new Set(["export_to_size", "video_to_gif", "gif_tools", "convert"]);
+  const runnable = new Set([
+    "export_to_size",
+    "video_to_gif",
+    "gif_tools",
+    "convert",
+    "remove_background",
+  ]);
   const rustCommands = new Set([
     "edit.undo",
     "edit.redo",
@@ -185,6 +191,16 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
           notes: [
             "As an MP4 this would be about 0.6 MB instead of 3.1 MB, at full size and frame rate. Discord and most chats play MP4s just like GIFs.",
           ],
+        };
+      case "remove_background":
+        return {
+          path: `${dir}${stem} (cutout).png`,
+          bytes: 640_000,
+          sourceBytes: 2_000_000,
+          targetBytes: null,
+          changes: [],
+          notes: [],
+          editable: `/data/batch/${stem}.vellum`,
         };
       default:
         return {
@@ -1784,6 +1800,12 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       return null;
     },
     run_quick_tool: (args) => runTool(findDoc(args.document)),
+    image_batch_fix: (args) => {
+      const source = String(jobs.get(Number(args.job))?.subject);
+      const doc = makeImageDoc(fileName(source), String(args.window), { kind: "image" });
+      changed();
+      return info(doc);
+    },
     size_plan: (args) => ({
       kind: "video",
       goalBytes: 9_700_000,

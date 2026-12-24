@@ -180,6 +180,9 @@ export const ipc = {
   /** finds the layer's subject and masks the rest, as a job */
   imageRemoveBackground: (document: string, layer: number | null, quality: CutoutQuality) =>
     invoke<JobId>("image_remove_background", { document, layer, quality }),
+  /** the layers behind a batch result, opened to fix its mask */
+  imageBatchFix: (job: number, window: string) =>
+    invoke<DocumentInfo>("image_batch_fix", { job, window }),
   imageCutoutSet: (document: string, layer: number, settings: CutoutSettings) =>
     invoke<null>("image_cutout_set", { document, layer, settings }),
   /** a stroke of the keep or erase brush. `imageStroke` and `imageStrokeEnd` carry it on. */

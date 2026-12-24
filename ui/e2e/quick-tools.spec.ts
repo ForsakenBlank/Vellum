@@ -157,3 +157,31 @@ test.describe("export settings", () => {
     await expect(presets.getByLabel("Preset name")).toHaveCount(7);
   });
 });
+
+test.describe("batch remove background", () => {
+  test("cuts out a list of photos and opens one to fix its mask", async ({ page }) => {
+    await openTool(page, "remove_background", ["/media/cup.jpg", "/media/shoe.jpg"]);
+    const files = page.getByRole("complementary", { name: "Files" });
+    await expect(files.getByText("2 files", { exact: true })).toBeVisible();
+
+    await page.getByRole("radio", { name: "Colour" }).click();
+    await expect(page.getByLabel("Colour", { exact: true }).last()).toBeVisible();
+    await page.getByRole("radio", { name: "Transparent" }).click();
+    await page.getByRole("radio", { name: "JPG" }).click();
+    await expect(page.getByText(/the removed parts turn white/)).toBeVisible();
+    await page.getByRole("radio", { name: "PNG" }).click();
+
+    await files.getByRole("button", { name: "Remove 2 backgrounds" }).click();
+    await expect(files.getByRole("progressbar", { name: "Progress of cup.jpg" })).toBeVisible();
+    await expect(files.getByRole("status")).toHaveText("0 of 2 done");
+
+    await finishJobs(page);
+    await expect(files.getByRole("status")).toHaveText("2 of 2 done");
+    await files.getByRole("button", { name: "Fix mask" }).first().click();
+    await expect(page.getByRole("tab", { name: /cup\.jpg/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByTestId("cutout")).toBeVisible();
+  });
+});

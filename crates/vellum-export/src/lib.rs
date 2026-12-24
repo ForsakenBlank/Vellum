@@ -22,7 +22,7 @@ pub mod size;
 use std::path::Path;
 use std::process::Command;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_media::ffmpeg::Ffmpeg;
 use vellum_media::ffmpeg::hw::HardwareSupport;
@@ -62,7 +62,7 @@ pub fn avif_encoder(env: &Env) -> MediaResult<&'static str> {
 }
 
 /// what a finished tool run hands back. `path` is what "open" and "show in folder" use.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ToolResult {
@@ -84,6 +84,10 @@ pub struct ToolResult {
     pub already_fits: bool,
     /// true when `path` is a folder of files, like extracted frames
     pub folder: bool,
+    /// a project the result was made from, for fixing it in the editor
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub editable: Option<String>,
 }
 
 impl ToolResult {

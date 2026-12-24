@@ -14,6 +14,7 @@ use vellum_export::anim::AnimOptions;
 use vellum_export::convert::ConvertTarget;
 use vellum_export::service::{AnimEstimate, GifFramesView, QuickTools, SizePlan};
 use vellum_export::size::SizeOptions;
+use vellum_image::service::batch::REMOVE_BACKGROUND_TOOL;
 
 use crate::ipc::IpcError;
 use crate::state::{AppState, allow_asset};
@@ -34,6 +35,19 @@ async fn off_main<T: Send + 'static>(
 /// starts the session's tool on its files, one job per file
 #[tauri::command]
 pub fn run_quick_tool(state: State<'_, AppState>, document: String) -> IpcResult<Vec<JobId>> {
+    // batch remove background needs the image engine, which the quick tools crate is below
+    let tool = state
+        .services
+        .documents
+        .info(&document)
+        .map_err(|err| IpcError::Invalid(err.to_string()))?
+        .tool;
+    if tool.as_deref() == Some(REMOVE_BACKGROUND_TOOL) {
+        return state
+            .images
+            .run_batch_cutout(&document)
+            .map_err(IpcError::Invalid);
+    }
     state
         .tools
         .run(&document)

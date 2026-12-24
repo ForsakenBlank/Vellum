@@ -14,6 +14,7 @@ import {
   FolderOpen,
   Plus,
   RotateCcw,
+  Wand2,
   SplitSquareHorizontal,
   X,
 } from "lucide-react";
@@ -29,8 +30,11 @@ import { formatBytes, formatPercent } from "../../lib/format";
 import { inDesktopApp, ipc } from "../../lib/ipc";
 import { fileName, kindOf } from "../../lib/routing";
 import { latestPerFile, savings, toolResult } from "../../lib/tools";
+import { windowLabel } from "../../lib/window";
+import { useDocuments } from "../../state/documents";
 import { assetFile, useAsset } from "../../state/media";
 import { useUi } from "../../state/ui";
+import { useCutout } from "../image/cutout/cutoutStore";
 import { workspaceInfo } from "../workspaces";
 import { fail } from "./session";
 
@@ -139,7 +143,8 @@ function FileRow({
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-2.5">
       <div className="flex items-center gap-2.5">
-        <Thumb path={path} />
+        {/* a finished cutout shows what came out, on a checkerboard */}
+        <Thumb path={result?.editable ? result.path : path} />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm" title={path}>
             {fileName(path)}
@@ -179,7 +184,7 @@ function FileRow({
           />
         </div>
       )}
-      {result && <ResultCard result={result} />}
+      {job && result && <ResultCard job={job.id} result={result} />}
     </li>
   );
 }
@@ -201,7 +206,7 @@ function Status({
       <span className="flex items-center gap-1 text-2xs text-success tabular">
         <Check className="size-3" />
         {result.folder ? "Done" : result.bytes !== null ? formatBytes(result.bytes) : "Done"}
-        {result.bytes !== null && result.sourceBytes !== null && !result.folder
+        {result.bytes !== null && result.sourceBytes !== null && !result.folder && !result.editable
           ? ` · ${savings(result.sourceBytes, result.bytes) ?? ""}`
           : ""}
       </span>
@@ -235,7 +240,18 @@ function Thumb({ path }: { path: string }) {
   );
 }
 
-function ResultCard({ result }: { result: ToolResult }) {
+/** opens the layers behind a result with the remove background mode on them */
+function fixMask(job: number) {
+  ipc
+    .imageBatchFix(job, windowLabel)
+    .then((doc) => {
+      useCutout.getState().want([doc.id]);
+      useDocuments.getState().activate(doc.id);
+    })
+    .catch(fail("The mask could not be opened"));
+}
+
+function ResultCard({ job, result }: { job: number; result: ToolResult }) {
   const [compare, setCompare] = useState(false);
   const onlyImages = !result.folder && !result.alreadyFits;
   const copy = () => {
@@ -270,6 +286,19 @@ function ResultCard({ result }: { result: ToolResult }) {
         </p>
       ))}
       <div className="flex flex-wrap gap-1.5">
+        {result.editable && (
+          <Button
+            size="sm"
+            variant="primary"
+            tooltip="Open it in the editor to paint its mask back in or out"
+            icon={<Wand2 className="size-3.5" />}
+            onClick={() => {
+              fixMask(job);
+            }}
+          >
+            Fix mask
+          </Button>
+        )}
         <Button
           size="sm"
           tooltip={result.folder ? "Open the folder" : "Open with your default app"}

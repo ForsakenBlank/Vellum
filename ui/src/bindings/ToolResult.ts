@@ -27,4 +27,8 @@ alreadyFits: boolean,
 /**
  * true when `path` is a folder of files, like extracted frames
  */
-folder: boolean, };
+folder: boolean, 
+/**
+ * a project the result was made from, for fixing it in the editor
+ */
+editable?: string, };

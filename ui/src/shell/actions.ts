@@ -51,7 +51,8 @@ function reportSkipped(result: OpenFilesResult) {
 
 /** opens files in the right workspaces, or in one quick tool, and shows the first one */
 export async function openPaths(paths: string[], tool: QuickToolId | null = null) {
-  if (tool === "remove_background") {
+  // one photo goes straight to the editor, several become a batch
+  if (tool === "remove_background" && paths.length === 1) {
     await openForCutout(paths);
     return;
   }

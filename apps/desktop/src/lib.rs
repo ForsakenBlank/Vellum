@@ -104,6 +104,7 @@ pub fn run() {
             image::image_stroke_end,
             image::image_stroke_cancel,
             image::image_remove_background,
+            image::image_batch_fix,
             image::image_cutout_set,
             image::image_cutout_stroke_begin,
             image::image_objects_look,

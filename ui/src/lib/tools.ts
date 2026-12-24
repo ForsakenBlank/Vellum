@@ -1,6 +1,8 @@
 // pure helpers for the quick tool views: their options, sizes, times, the frame editor's
 // list and the converter's targets. kept free of react so they are tested on their own.
 
+import batchDefaults from "../bindings/batchDefaults.json";
+import type { BatchCutoutOptions } from "../bindings/BatchCutoutOptions";
 import type { ConvertOptions } from "../bindings/ConvertOptions";
 import type { ConvertTarget } from "../bindings/ConvertTarget";
 import type { EditedFrame } from "../bindings/EditedFrame";
@@ -23,19 +25,30 @@ export interface ToolOptions {
   video_to_gif: GifMakerOptions;
   gif_tools: GifToolOptions;
   convert: ConvertOptions;
+  remove_background: BatchCutoutOptions;
 }
 
 export type RunnableTool = keyof ToolOptions;
 
-const runnable: RunnableTool[] = ["export_to_size", "video_to_gif", "gif_tools", "convert"];
+const runnable: RunnableTool[] = [
+  "export_to_size",
+  "video_to_gif",
+  "gif_tools",
+  "convert",
+  "remove_background",
+];
 
 /** quick tools that work today, the rest arrive in later phases */
 export function isRunnable(tool: string | null): tool is RunnableTool {
   return runnable.includes(tool as RunnableTool);
 }
 
-/** written by a rust test from the real defaults, see crates/vellum-export/src/service.rs */
-export const toolDefaults = defaults as unknown as ToolOptions & {
+/** written by rust tests from the real defaults, see crates/vellum-export/src/service.rs
+ * and crates/vellum-image/src/service/batch.rs */
+export const toolDefaults = {
+  ...defaults,
+  remove_background: batchDefaults,
+} as unknown as ToolOptions & {
   convertTargets: Record<string, ConvertTarget[]>;
   minSafeDelayMs: number;
 };
