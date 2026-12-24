@@ -1209,3 +1209,42 @@ The model alone, called straight from Python, took 23 to 29 ms on the same machi
 - One layer at a time: smart select does not sample all layers.
 - The model sees the layer at 1024 by 1024, so small things in a very big photo can be missed or merged.
 - A recorded object click cannot replay on its own, because commands do not run models.
+
+## 29. Batch cutouts, select subject and sky, face aware liquify
+
+Step 7d. Three tools on the models 7a to 7c set up.
+
+### Batch remove background
+
+`vellum-image/src/service/batch.rs`, window `ui/src/workspaces/tools/RemoveBackground.tsx`.
+
+It is a quick tool session like the others (options and files in a `QuickToolDocument`, one job per file, the shared files column), but it lives in the image crate, because cutting out needs the document model and `vellum-export` is below it. `run_quick_tool` sends it there.
+
+A job does exactly what the editor would (`RemoveBackground`, then `SetCutout` for a new background) on a document that is never opened, exports it, and saves the document as a project in `{data}/batch/`. **Fix mask** opens that project as an unsaved tab, so the mask, its brushes and its sliders all still work. Saving the tab writes the result again in the batch's format and quality. Jobs do not outlive the app, so neither do these projects: the folder is cleared at start. They are full copies of the photos, which is why they are not kept longer.
+
+Jobs go in the graphics card queue even on the processor, because it runs one at a time and BiRefNet needs gigabytes of memory. The jobs panel therefore labels them GPU.
+
+### Select subject and select sky
+
+`vellum-image/src/ai_select.rs`, `sky.rs`, `service/select.rs`. Both look at the picture as it shows (every visible layer), and land as `image.select.ai`, which refuses if the picture changed while the model worked.
+
+Subject is the background remover's matte, fitted to the picture's edges.
+
+No model in the registry knows what a sky is. `sky.rs` grows a region down from the top through smooth cells of sky colours on a 256 pixel copy, points SAM 2 at the deepest spots inside it and away from the rest, keeps SAM's mask if it is mostly sky coloured and agrees with the region, and adds same coloured cells level with the sky to catch gaps between branches. A region full of holes (a crowd out of focus) is rejected, and so is a pale one that reaches little of the top edge unless there is clear blue (an indoor wall).
+
+*Rejected: a semantic segmentation model.* It would know a sky from a wall, but the small ones with a sky class are trained on ADE20K, whose terms are for research, and it would be another download for one menu item.
+
+### Face aware liquify
+
+`vellum-ai/src/faces.rs` (YuNet for boxes, 2DFAN-4 for 68 points), `vellum-image/src/face.rs` (the warp), `service/face.rs`, window `ui/src/workspaces/image/liquify/`.
+
+Each slider is one or two soft edged ovals that grow, shift or turn, placed by the face's points along its own axes. Their weight `(1 - d²)²` is flat at the centre and the rim, and the strengths are picked so that all sliders at full together never fold the picture (a test checks the whole face).
+
+The brush mesh and the slider offsets are kept apart (`Live.warp` and `Live.face`) and added for the preview and on OK, so moving a slider back to zero is exact, brushes and sliders mix in any order, and the freeze mask covers both. The result commits as the same `image.warp.mesh` step as any liquify, so replaying it needs no model. Faces are remembered by the stamp of the layer's pixels, so Restore all and reopening do not run the models again.
+
+### Known limits
+
+- A pale indoor wall across the top, or a grey overcast sky broken by buildings, can be judged wrongly.
+- The brush measures its radius on the mesh before the face sliders, so with a strong slider it sits a few pixels off what is shown.
+- Saving a fixed batch result overwrites that result file, also if something else replaced it since.
+- After a crash, a restored fix tab saves like any new picture and no longer updates the batch result.

@@ -195,3 +195,19 @@ fn a_result_opens_with_its_mask_and_saving_writes_it_again() {
     let out = image::open(&done.path).unwrap().to_rgba8();
     assert_eq!(out.get_pixel(4, 4).0[3], 255);
 }
+
+#[test]
+fn a_fix_is_saved_with_the_batch_settings() {
+    let d = desk();
+    let files = [d.photo("cup.png", true)];
+    let id = d.batch(
+        &files,
+        serde_json::json!({ "format": "jpeg", "quality": 37 }),
+    );
+    let jobs = d.run(&id);
+    result(&jobs[0]);
+    let info = d.images.open_batch_result(jobs[0].id, "main").unwrap();
+    let link = d.images.inner.fixes.lock().get(&info.id).cloned().unwrap();
+    assert_eq!(link.options.format, ExportFormat::Jpeg);
+    assert_eq!(link.options.quality, 37);
+}

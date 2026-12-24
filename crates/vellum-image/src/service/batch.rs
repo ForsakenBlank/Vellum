@@ -133,7 +133,12 @@ impl ImageService {
         let me = self.clone();
         self.app().jobs.submit(spec, move |ctx: &JobContext| {
             let result = me.cut_file(&input, &options, finder.as_ref(), ctx)?;
-            Ok(serde_json::to_value(result)?)
+            let mut value = serde_json::to_value(result)?;
+            // a fix of this result is saved the same way
+            if let Some(v) = value.as_object_mut() {
+                v.insert("export".into(), serde_json::to_value(options.export())?);
+            }
+            Ok(value)
         })
     }
 
@@ -258,14 +263,17 @@ impl ImageService {
     /// opens the layers behind a finished batch result, so its mask can be fixed. saving
     /// that tab writes the result again.
     pub fn open_batch_result(&self, job: JobId, window: &str) -> Result<DocumentInfo, String> {
-        let done = self
+        const GONE: &str = "That result is not there any more. Run the batch again.";
+        let value = self
             .app()
             .jobs
             .snapshot(job)
             .filter(|j| j.state == JobState::Completed)
             .and_then(|j| j.result)
-            .and_then(|r| serde_json::from_value::<ToolResult>(r).ok())
-            .ok_or("That result is not there any more. Run the batch again.")?;
+            .ok_or(GONE)?;
+        let options: ExportOptions =
+            serde_json::from_value(value["export"].clone()).map_err(|_| GONE)?;
+        let done: ToolResult = serde_json::from_value(value).map_err(|_| GONE)?;
         let project = done
             .editable
             .map(PathBuf::from)
@@ -299,18 +307,13 @@ impl ImageService {
             inputs: Vec::new(),
             window: window.to_owned(),
         };
-        let format =
-            ExportFormat::of_path(&result).ok_or("The result is not a picture Vellum writes.")?;
         let info = self.app().documents.open(doc, meta).map_err(failed)?;
         self.inner.fixes.lock().insert(
             info.id.clone(),
             FixLink {
                 result,
                 project,
-                options: ExportOptions {
-                    format,
-                    ..ExportOptions::default()
-                },
+                options,
             },
         );
         Ok(info)

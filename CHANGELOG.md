@@ -4,6 +4,20 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7d: batch background removal and AI selection extras (2026-12-24)
+
+Added
+
+- Batch remove background: drop several photos on the Remove background card (or pick several) to get a list. Choose what goes behind the subjects (nothing, a colour, the blurred original or a picture) and the format (PNG, WebP, AVIF or JPG), and each photo is cut out in turn with its own progress and thumbnail. Results are saved next to the originals and never over an existing file. One photo still opens straight in the editor.
+- Fix mask on any batch result opens it with its mask still adjustable. Saving that tab writes the result again with the same format and quality.
+- A Select menu, with Select subject and Select sky. Both look at the picture as it shows, run as jobs with a Stop button, and give an ordinary selection.
+- Face aware liquify: Find faces in the Liquify panel, then sliders for the eyes (size, distance, tilt), nose (width, length), mouth (smile, width, height) and face shape (width, jawline, chin, forehead). With several faces, pick which one the sliders move. They add to the brush strokes, respect the freeze mask, and commit with OK as one step.
+- Face finding uses YuNet and 2DFAN-4 on this computer, a 98 MB download the first time.
+
+Changed
+
+- The Remove background quick tool is now called Remove background from photos in the palette.
+
 ### Phase 7, step 7c: click to select (2026-12-24)
 
 Added

@@ -54,7 +54,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 7a | AI runtime and model manager | Done | Opus 5.5 | high | 1% | 40% |
 | 7b | Background remover | Done | Opus 5.5 | high | 1.2% | 41.2% |
 | 7c | Click to select (SAM 2) | Done | Opus 5.5 | high | 1% | 42.2% |
-| 7d | Batch background removal, AI selection extras | Not started | Sonnet 5.5 | high | 0.8% | 43% |
+| 7d | Batch background removal, AI selection extras | Done | Sonnet 5.5 | high | 0.8% | 43% |
 | 7e | Object remover, upscale, face restore | Not started | Sonnet 5.5 | high | 1% | 44% |
 | 7f | Colourise, depth blur, sky replace, OCR | Not started | Sonnet 5.5 | high | 1% | 45% |
 | 8a | Timeline data model | Not started | Opus 5.5 | xhigh | 1.8% | 46.8% |
@@ -968,9 +968,11 @@ tests for prompt building and mask merging. measure hover latency on cpu and rec
 #### 7d: Batch background removal and AI selection extras
 
 **Done when:**
-- [ ] Batch remove background for many photos with per file results
-- [ ] Select subject and select sky in the Select menu
-- [ ] Liquify face-aware sliders (eyes, nose, mouth, face shape)
+- [x] Batch remove background for many photos with per file results
+- [x] Select subject and select sky in the Select menu
+- [x] Liquify face-aware sliders (eyes, nose, mouth, face shape)
+
+Notes from 7d: there was no Select menu yet, so one was added with the other selection commands in it. Select sky has no sky model: colour and position find where to point SAM 2 (`vellum-image/src/sky.rs`). Tried on photos, it is good on clear and cloudy blue skies, but a pale indoor wall or a grey overcast sky cannot always be told apart, so 7f should let the person fix the mask before replacing a sky. `ImageService::select_ai` and `ai_select::sky` are what 7f calls. YuNet finds the faces that 7e's face restore needs (`FaceFinder` in `vellum-ai/src/faces.rs`). On 4 shared cloud cores: Select subject 14 to 22 seconds with BiRefNet Lite, Select sky about 2 seconds, Find faces under 1 second once the models are there. No graphics card was available. Batch, select and face aware liquify were run with the real models from examples and in the browser tests, not clicked through in the desktop app. See `ARCHITECTURE.md` section 29.
 
 **Model:** Sonnet 5.5 · **Effort:** high
 

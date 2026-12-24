@@ -46,17 +46,6 @@ impl ExportFormat {
         }
     }
 
-    /// the format a file of this name is written in
-    pub fn of_path(path: &Path) -> Option<Self> {
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        match ext.as_str() {
-            "jpeg" => Some(Self::Jpeg),
-            other => [Self::Png, Self::Jpeg, Self::Webp, Self::Avif]
-                .into_iter()
-                .find(|f| f.extension() == other),
-        }
-    }
-
     fn saved(self) -> Saved {
         match self {
             ExportFormat::Png => Saved::Png,
