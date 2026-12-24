@@ -25,9 +25,6 @@ const STRIDES: [u32; 3] = [8, 16, 32];
 const SURE: f32 = 0.7;
 /// two boxes that share more of their area than this are the same face
 const SAME_FACE: f32 = 0.3;
-/// nobody edits more faces than this at once, and each takes a while to look at
-const MOST_FACES: usize = 8;
-
 /// 2dfan4's input, in pixels square
 const POINTS_INPUT: u32 = 256;
 /// how long the face's longer side is in that input, which is how it was trained
@@ -54,11 +51,13 @@ pub struct Face {
 /// something that can find faces. the app uses [`AiService`]; tests use one that answers
 /// without a model.
 pub trait FaceFinder: Send + Sync {
-    /// every face in a `size` picture, left to right
+    /// the faces in a `size` picture, left to right: the `most` surest ones, since each
+    /// takes a while to look at
     fn find_faces(
         &self,
         size: (u32, u32),
         crop: CropAt,
+        most: usize,
         ctx: &JobContext,
     ) -> Result<Vec<Face>, JobError>;
 
@@ -123,12 +122,12 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
     if all > 0.0 { both / all } else { 0.0 }
 }
 
-/// the surest box of each face, the surest faces first, then left to right
-fn thin_out(mut found: Vec<Found>) -> Vec<Found> {
+/// the surest box of each face, for the `most` surest faces, left to right
+fn thin_out(mut found: Vec<Found>, most: usize) -> Vec<Found> {
     found.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut kept: Vec<Found> = Vec::new();
     for f in found {
-        if kept.len() < MOST_FACES && kept.iter().all(|k| overlap(k.rect, f.rect) < SAME_FACE) {
+        if kept.len() < most && kept.iter().all(|k| overlap(k.rect, f.rect) < SAME_FACE) {
             kept.push(f);
         }
     }
@@ -179,6 +178,7 @@ fn find_boxes(
     device: Device,
     size: (u32, u32),
     crop: CropAt,
+    most: usize,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<Found>, AiError> {
     // the picture goes in the top left of a square, so faces keep their shape
@@ -203,7 +203,7 @@ fn find_boxes(
                 boxes: read(out, &format!("bbox_{stride}"))?,
             });
         }
-        Ok(thin_out(decode(&levels)))
+        Ok(thin_out(decode(&levels), most))
     })?;
     let k = side / FINDER_INPUT as f32;
     Ok(found
@@ -249,6 +249,7 @@ impl FaceFinder for AiService {
         &self,
         size: (u32, u32),
         crop: CropAt,
+        most: usize,
         ctx: &JobContext,
     ) -> Result<Vec<Face>, JobError> {
         if !self.runtime().is_loaded() {
@@ -262,14 +263,14 @@ impl FaceFinder for AiService {
         let cancelled = || ctx.is_cancelled();
         // yunet is tiny, so sending it to a graphics card would cost more than it saves
         let mut session = self.runtime().session(&finder, Device::Cpu)?;
-        let boxes = find_boxes(&mut session, Device::Cpu, size, crop, &cancelled)?;
+        let boxes = find_boxes(&mut session, Device::Cpu, size, crop, most, &cancelled)?;
         drop(session);
         if boxes.is_empty() {
             return Ok(Vec::new());
         }
         ctx.set_message("Finding the eyes, nose and mouth");
         let (faces, fallback) = self.run_with_fallback(
-            "Face aware liquify",
+            "Find faces",
             POINTS_INPUT,
             POINTS_INPUT,
             Tiling::Never,
@@ -305,7 +306,7 @@ pub fn find_with(
 ) -> Result<Vec<Face>, AiError> {
     let never = || false;
     let mut session = runtime.session(finder, device)?;
-    let boxes = find_boxes(&mut session, device, size, crop, &never)?;
+    let boxes = find_boxes(&mut session, device, size, crop, usize::MAX, &never)?;
     let mut session = runtime.session(pointer, device)?;
     boxes
         .into_iter()
@@ -346,12 +347,16 @@ mod tests {
             rect: [x, 0.0, 100.0, 100.0],
             score,
         };
-        let kept = thin_out(vec![
+        let all = vec![
             found(300.0, 0.8),
             found(10.0, 0.95),
             found(0.0, 0.9),
             found(305.0, 0.75),
-        ]);
+            found(600.0, 0.7),
+        ];
+        assert_eq!(thin_out(all.clone(), 10).len(), 3);
+        // when there are too many the surest ones stay
+        let kept = thin_out(all, 2);
         let at: Vec<f32> = kept.iter().map(|f| f.rect[0]).collect();
         assert_eq!(at, [10.0, 300.0]);
         assert_eq!(overlap([0.0, 0.0, 2.0, 2.0], [4.0, 4.0, 2.0, 2.0]), 0.0);

@@ -14,6 +14,7 @@ use vellum_ai::fallback::{self, Attempt, Tiling};
 use vellum_ai::objects::{Click, Embedding, LookedAt, ObjectPicker};
 use vellum_ai::provider::{AiProvider, Device};
 use vellum_ai::registry;
+use vellum_ai::repair::{Enlarge, enlarge_with};
 use vellum_ai::runtime::Runtime;
 use vellum_ai::service::AiService;
 use vellum_ai::store::ModelStore;
@@ -261,4 +262,84 @@ fn the_service_looks_in_a_job_and_then_answers_clicks() {
         seen.pick(&on_disc),
         Err(AiError::NotInstalled { .. })
     ));
+}
+
+/// the real models that repair photos: set `VELLUM_MODELS_DIR` to a models folder, such as
+/// `{data}/ai/models`, to run the tests that need them
+fn repair_model(id: &str) -> Option<PathBuf> {
+    let Some(dir) = std::env::var_os("VELLUM_MODELS_DIR") else {
+        eprintln!("VELLUM_MODELS_DIR is not set, so the real photo repair tests are skipped");
+        return None;
+    };
+    let spec = registry::find(id).unwrap();
+    let path = PathBuf::from(dir).join(id).join(spec.main_file().name);
+    if !path.is_file() {
+        eprintln!("{} is not there, so its test is skipped", path.display());
+        return None;
+    }
+    Some(path)
+}
+
+#[test]
+fn an_upscaled_picture_shows_no_seams() {
+    let (Some(rt), Some(model)) = (runtime(), repair_model("real-esrgan-general")) else {
+        return;
+    };
+    // stripes, a disc and some grain, so there is detail everywhere along the seams
+    let (w, h) = (220u32, 150u32);
+    let picture: Vec<f32> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = ((i % w) as f32, (i / w) as f32);
+            let stripes = 0.5 + 0.3 * (x * 0.35 + y * 0.2).sin();
+            let disc = if (x - 110.0).hypot(y - 75.0) < 50.0 {
+                0.25
+            } else {
+                0.0
+            };
+            let grain = ((i.wrapping_mul(2_654_435_761) >> 24) as f32 / 255.0 - 0.5) * 0.06;
+            [stripes, stripes * 0.6 + disc, 0.4 + disc].map(|v| (v + grain).clamp(0.0, 1.0))
+        })
+        .collect();
+    let enlarge = |tile: u32, by: u32| {
+        let plan = TilePlan::new(w, h, w, 0).unwrap();
+        let mut out = Vec::new();
+        enlarge_with(
+            &rt,
+            &model,
+            Device::Cpu,
+            tile,
+            Enlarge {
+                width: w,
+                height: h,
+                by,
+                cut: &|t| Some(plan.cut(t, &picture, 3)),
+                rows: &mut |_, rows| out.extend_from_slice(rows),
+            },
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(out.len(), (w * by * h * by * 3) as usize);
+        out
+    };
+    for by in [1, 2, 4] {
+        let whole = enlarge(256, by);
+        let tiled = enlarge(96, by);
+        let worst = whole
+            .iter()
+            .zip(&tiled)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        let mean = whole
+            .iter()
+            .zip(&tiled)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / whole.len() as f32;
+        eprintln!("{by}x: tiles differ by {mean:.5} on average and {worst:.4} at most");
+        assert!(mean < 0.5 / 255.0, "{by}x: off by {mean} on average");
+        assert!(worst < 0.05, "{by}x: off by {worst}");
+        // still the same picture, only bigger
+        let average = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        assert!((average(&tiled) - average(&picture)).abs() < 0.02);
+    }
 }

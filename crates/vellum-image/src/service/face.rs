@@ -13,6 +13,9 @@ use crate::document::ImageDocument;
 use crate::face::{self, FaceShape};
 use crate::selection::ColorBuf;
 
+/// nobody reshapes more faces than this at once
+const MOST_FACES: usize = 8;
+
 const NOT_OPEN: &str = "Liquify is not open.";
 
 /// the faces of one layer's pixels, in document pixels
@@ -137,6 +140,7 @@ impl ImageService {
                         let mut faces = finder.find_faces(
                             (rect.w, rect.h),
                             &|area, w, h| draw_area(&pic, area, w, h),
+                            MOST_FACES,
                             ctx,
                         )?;
                         // from the layer's corner to the document's
@@ -215,6 +219,7 @@ mod tests {
             &self,
             (w, h): (u32, u32),
             crop: CropAt,
+            _: usize,
             _: &JobContext,
         ) -> Result<Vec<Face>, JobError> {
             self.looks.fetch_add(1, Ordering::SeqCst);

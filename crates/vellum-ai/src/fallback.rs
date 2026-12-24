@@ -42,24 +42,34 @@ pub enum Tiling {
     /// tiles may be used, starting at `start` pixels and halving down to `min`, each a
     /// multiple of `align`
     Allowed { start: u32, align: u32, min: u32 },
+    /// never the whole picture at once, eg because the answer is many times its size and
+    /// asking for that much memory can take the app down instead of failing. an image
+    /// smaller than a tile is one tile.
+    Always { start: u32, align: u32, min: u32 },
 }
 
-/// the attempts for an image of `width` by `height` on `device`: the whole image, then
-/// smaller and smaller tiles, then the same again on the processor
+/// the attempts for an image of `width` by `height` on `device`: the whole image if that is
+/// allowed, then smaller and smaller tiles, then the same again on the processor
 pub fn plan(device: Device, width: u32, height: u32, tiling: Tiling) -> Vec<Attempt> {
     let ladder = match tiling {
         Tiling::Never => Vec::new(),
         Tiling::Allowed { start, align, min } => {
             tiles::tile_ladder(width, height, start, align, min)
         }
+        Tiling::Always { start, align, min } => {
+            std::iter::successors(Some(start), |&t| tiles::smaller_tile(t, align, min)).collect()
+        }
     };
+    let whole = !matches!(tiling, Tiling::Always { .. });
     let mut out = Vec::new();
     let mut devices = vec![device];
     if device != Device::Cpu {
         devices.push(Device::Cpu);
     }
     for device in devices {
-        out.push(Attempt::Whole { device });
+        if whole {
+            out.push(Attempt::Whole { device });
+        }
         out.extend(ladder.iter().map(|&tile| Attempt::Tiled { device, tile }));
     }
     out
@@ -164,6 +174,34 @@ mod tests {
         align: 32,
         min: 256,
     };
+
+    #[test]
+    fn some_models_never_see_the_whole_picture() {
+        let tiling = Tiling::Always {
+            start: 256,
+            align: 32,
+            min: 128,
+        };
+        for (w, h) in [(4000, 3000), (100, 100)] {
+            assert_eq!(
+                plan(Device::Cpu, w, h, tiling),
+                vec![
+                    Attempt::Tiled {
+                        device: Device::Cpu,
+                        tile: 256
+                    },
+                    Attempt::Tiled {
+                        device: Device::Cpu,
+                        tile: 128
+                    },
+                ]
+            );
+        }
+        // tiles are how it always works, so using them is not worth a message
+        let attempts = plan(Device::Cpu, 4000, 3000, tiling);
+        let (_, fb) = run(&attempts, |_| Ok(())).unwrap();
+        assert_eq!(fb.message, None);
+    }
 
     #[test]
     fn plans_tiles_then_the_processor() {

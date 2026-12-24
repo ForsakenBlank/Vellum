@@ -32,9 +32,10 @@ impl FaceFinder for Kept {
         &self,
         size: (u32, u32),
         crop: CropAt,
+        most: usize,
         ctx: &JobContext,
     ) -> Result<Vec<Face>, JobError> {
-        let faces = self.ai.find_faces(size, crop, ctx)?;
+        let faces = self.ai.find_faces(size, crop, most, ctx)?;
         if let Ok(mut kept) = self.faces.lock() {
             kept.clone_from(&faces);
         }

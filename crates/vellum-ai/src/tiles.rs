@@ -96,26 +96,37 @@ impl TilePlan {
         self.tiles.is_empty()
     }
 
-    /// the blend weight of one output pixel of a tile, at local output position `(px, py)`
-    /// when the output is `scale` times the input
-    pub fn weight(&self, tile: &Tile, px: u32, py: u32, scale: u32) -> f32 {
+    /// the blend weight of each output pixel along one side of a tile that starts at
+    /// `start` on an axis of `full` pixels
+    fn fade(&self, start: u32, len: u32, full: u32, scale: u32) -> Vec<f32> {
         let ramp = (self.overlap * scale) as f32;
-        let along = |pos: u32, start: u32, len: u32, full: u32| -> f32 {
-            if ramp <= 0.0 {
-                return 1.0;
-            }
-            let len_out = len * scale;
-            let t = pos as f32 + 0.5;
-            let mut w = 1.0f32;
-            if start > 0 {
-                w = w.min(t / ramp);
-            }
-            if start + len < full {
-                w = w.min((len_out as f32 - t) / ramp);
-            }
-            w.clamp(0.0, 1.0)
-        };
-        along(px, tile.x, tile.width, self.width) * along(py, tile.y, tile.height, self.height)
+        let len_out = len * scale;
+        (0..len_out)
+            .map(|pos| {
+                if ramp <= 0.0 {
+                    return 1.0;
+                }
+                let t = pos as f32 + 0.5;
+                let mut w = 1.0f32;
+                if start > 0 {
+                    w = w.min(t / ramp);
+                }
+                if start + len < full {
+                    w = w.min((len_out as f32 - t) / ramp);
+                }
+                w
+            })
+            .collect()
+    }
+
+    /// the blend weights across a tile's output, when the output is `scale` times the input
+    pub fn fade_x(&self, tile: &Tile, scale: u32) -> Vec<f32> {
+        self.fade(tile.x, tile.width, self.width, scale)
+    }
+
+    /// the blend weights down a tile's output
+    pub fn fade_y(&self, tile: &Tile, scale: u32) -> Vec<f32> {
+        self.fade(tile.y, tile.height, self.height, scale)
     }
 
     /// copies one tile out of an interleaved image with `channels` values per pixel
@@ -130,31 +141,42 @@ impl TilePlan {
     }
 }
 
-/// adds up weighted tile outputs and divides at the end
+/// adds up weighted tile outputs and hands over finished rows.
+///
+/// an upscaled photo is far bigger than the photo, so only the rows tiles can still reach
+/// are held: about one tile high, however tall the image is.
 pub struct Stitcher<'a> {
     plan: &'a TilePlan,
     channels: usize,
     scale: u32,
+    /// the first row held, in input pixels
+    top: u32,
     sum: Vec<f32>,
     weights: Vec<f32>,
 }
 
+/// gets finished output rows from the top down: the first row's number and the values of
+/// one or more whole rows, interleaved
+pub type Rows<'a> = &'a mut dyn FnMut(u32, &[f32]);
+
 impl<'a> Stitcher<'a> {
     /// an output `scale` times the planned image, with `channels` values per pixel
     pub fn new(plan: &'a TilePlan, channels: usize, scale: u32) -> Self {
-        let pixels = (plan.width * scale) as usize * (plan.height * scale) as usize;
+        let pixels = (plan.width * scale) as usize * (plan.tile.min(plan.height) * scale) as usize;
         Self {
             plan,
             channels,
             scale,
+            top: 0,
             sum: vec![0.0; pixels * channels],
             weights: vec![0.0; pixels],
         }
     }
 
     /// adds a tile's output: `tile.width * scale` by `tile.height * scale` pixels,
-    /// interleaved
-    pub fn add(&mut self, tile: &Tile, output: &[f32]) -> Result<(), AiError> {
+    /// interleaved. tiles come in the plan's order; one further down than the last sends
+    /// the rows above it to `rows`.
+    pub fn add(&mut self, tile: &Tile, output: &[f32], rows: Rows) -> Result<(), AiError> {
         let (tw, th) = (
             (tile.width * self.scale) as usize,
             (tile.height * self.scale) as usize,
@@ -166,41 +188,99 @@ impl<'a> Stitcher<'a> {
                 tw * th * self.channels
             )));
         }
+        self.move_to(tile.y, rows);
         let out_w = (self.plan.width * self.scale) as usize;
-        let (ox, oy) = (
-            (tile.x * self.scale) as usize,
-            (tile.y * self.scale) as usize,
-        );
-        for py in 0..th {
-            for px in 0..tw {
-                let w = self.plan.weight(tile, px as u32, py as u32, self.scale);
-                let dst = (oy + py) * out_w + ox + px;
-                self.weights[dst] += w;
-                let src = (py * tw + px) * self.channels;
-                for c in 0..self.channels {
-                    self.sum[dst * self.channels + c] += output[src + c] * w;
+        let ox = (tile.x * self.scale) as usize;
+        let across = self.plan.fade_x(tile, self.scale);
+        let down = self.plan.fade_y(tile, self.scale);
+        for (py, wy) in down.iter().enumerate() {
+            let start = py * out_w + ox;
+            let weights = &mut self.weights[start..start + tw];
+            let sums = &mut self.sum[start * self.channels..(start + tw) * self.channels];
+            let values = &output[py * tw * self.channels..(py + 1) * tw * self.channels];
+            for (((wx, total), sum), value) in across
+                .iter()
+                .zip(weights)
+                .zip(sums.chunks_exact_mut(self.channels))
+                .zip(values.chunks_exact(self.channels))
+            {
+                let w = wx * wy;
+                *total += w;
+                for (s, v) in sum.iter_mut().zip(value) {
+                    *s += v * w;
                 }
             }
         }
         Ok(())
     }
 
-    /// the stitched image. a pixel no tile reached (which a valid plan never leaves) is 0.
-    pub fn finish(self) -> Vec<f32> {
-        let channels = self.channels;
-        let mut out = self.sum;
-        for (i, w) in self.weights.iter().enumerate() {
-            let px = &mut out[i * channels..(i + 1) * channels];
+    /// lets go of the rows above `y`, which no later tile reaches. when tiles were left out
+    /// that can be more rows than are held at once.
+    fn move_to(&mut self, y: u32, rows: Rows) {
+        while self.top < y {
+            let step = (y - self.top).min(self.plan.tile);
+            self.send(step, rows);
+            let row = (self.plan.width * self.scale) as usize;
+            let done = ((step * self.scale) as usize * row).min(self.weights.len());
+            let kept = self.weights.len() - done;
+            self.weights.copy_within(done.., 0);
+            self.weights[kept..].fill(0.0);
+            self.sum.copy_within(done * self.channels.., 0);
+            self.sum[kept * self.channels..].fill(0.0);
+            self.top += step;
+        }
+    }
+
+    /// divides the first `count` input rows held by their weight and sends them on. a pixel
+    /// no tile reached, like one in a tile that was left out, is 0.
+    fn send(&mut self, count: u32, rows: Rows) {
+        let len = (count * self.scale) as usize * (self.plan.width * self.scale) as usize;
+        let len = len.min(self.weights.len());
+        let sums = &mut self.sum[..len * self.channels];
+        for (px, w) in sums
+            .chunks_exact_mut(self.channels)
+            .zip(&self.weights[..len])
+        {
             if *w > 0.0 {
                 px.iter_mut().for_each(|v| *v /= w);
             }
         }
-        out
+        rows(self.top * self.scale, sums);
+    }
+
+    /// sends the rows still held, down to the bottom of the image
+    pub fn finish(mut self, rows: Rows) {
+        self.move_to(self.plan.height, rows);
     }
 }
 
-/// runs `model` on every tile of `image` and stitches the result. `keep_going` is told how
-/// many tiles are done and returns false to cancel.
+/// runs `model` on every tile and sends the stitched rows to `rows` as they are finished.
+/// `model` answers with nothing for a tile that has nothing in it, which leaves it 0.
+/// `keep_going` is told how many tiles are done and returns false to cancel.
+pub fn run_rows(
+    plan: &TilePlan,
+    channels: usize,
+    scale: u32,
+    mut model: impl FnMut(&Tile) -> Result<Option<Vec<f32>>, AiError>,
+    mut keep_going: impl FnMut(usize, usize) -> bool,
+    rows: Rows,
+) -> Result<(), AiError> {
+    let mut stitch = Stitcher::new(plan, channels, scale);
+    for (i, tile) in plan.tiles.iter().enumerate() {
+        if !keep_going(i, plan.len()) {
+            return Err(AiError::Cancelled);
+        }
+        if let Some(output) = model(tile)? {
+            stitch.add(tile, &output, rows)?;
+        }
+    }
+    keep_going(plan.len(), plan.len());
+    stitch.finish(rows);
+    Ok(())
+}
+
+/// runs `model` on every tile of `image` and stitches the result in memory. `keep_going`
+/// is told how many tiles are done and returns false to cancel.
 pub fn run_tiled(
     plan: &TilePlan,
     image: &[f32],
@@ -208,18 +288,18 @@ pub fn run_tiled(
     channels_out: usize,
     scale: u32,
     mut model: impl FnMut(&Tile, Vec<f32>) -> Result<Vec<f32>, AiError>,
-    mut keep_going: impl FnMut(usize, usize) -> bool,
+    keep_going: impl FnMut(usize, usize) -> bool,
 ) -> Result<Vec<f32>, AiError> {
-    let mut stitch = Stitcher::new(plan, channels_out, scale);
-    for (i, tile) in plan.tiles.iter().enumerate() {
-        if !keep_going(i, plan.len()) {
-            return Err(AiError::Cancelled);
-        }
-        let output = model(tile, plan.cut(tile, image, channels_in))?;
-        stitch.add(tile, &output)?;
-    }
-    keep_going(plan.len(), plan.len());
-    Ok(stitch.finish())
+    let mut out = Vec::new();
+    run_rows(
+        plan,
+        channels_out,
+        scale,
+        |tile| model(tile, plan.cut(tile, image, channels_in)).map(Some),
+        keep_going,
+        &mut |_, rows| out.extend_from_slice(rows),
+    )?;
+    Ok(out)
 }
 
 /// the next smaller tile to try after running out of memory: half the size, kept a
@@ -305,20 +385,25 @@ mod tests {
         let left = plan.tiles[0];
         let right = *plan.tiles.last().unwrap();
         // the image edges keep full weight
-        assert_eq!(plan.weight(&left, 0, 0, 1), 1.0);
-        assert_eq!(plan.weight(&right, 99, 99, 1), 1.0);
+        assert_eq!(plan.fade_x(&left, 1)[0], 1.0);
+        assert_eq!(plan.fade_x(&right, 1)[99], 1.0);
+        assert!(plan.fade_y(&left, 1).iter().all(|w| *w == 1.0));
         // inner edges fade out
-        assert!(plan.weight(&left, 99, 50, 1) < 0.05);
-        assert!(plan.weight(&right, 0, 50, 1) < 0.05);
-        assert_eq!(plan.weight(&left, 50, 50, 1), 1.0);
+        assert!(plan.fade_x(&left, 1)[99] < 0.05);
+        assert!(plan.fade_x(&right, 1)[0] < 0.05);
+        assert_eq!(plan.fade_x(&left, 1)[50], 1.0);
         // where exactly two tiles overlap by the ramp, the weights add up to one
         let plan = TilePlan::new(180, 100, 100, 20).unwrap();
         assert_eq!(plan.tiles.len(), 2);
         let (a, b) = (plan.tiles[0], plan.tiles[1]);
         assert_eq!(b.x, 80);
-        for x in 80..100u32 {
-            let sum = plan.weight(&a, x, 10, 1) + plan.weight(&b, x - 80, 10, 1);
-            assert!((sum - 1.0).abs() < 1e-5, "{x}: {sum}");
+        // also when the output is bigger than the input
+        for scale in [1, 2, 4] {
+            let (left, right) = (plan.fade_x(&a, scale), plan.fade_x(&b, scale));
+            for x in 0..(20 * scale) as usize {
+                let sum = left[(80 * scale) as usize + x] + right[x];
+                assert!((sum - 1.0).abs() < 1e-5, "{scale} {x}: {sum}");
+            }
         }
     }
 
@@ -418,7 +503,82 @@ mod tests {
     fn a_tile_of_the_wrong_size_is_refused() {
         let plan = TilePlan::new(64, 64, 32, 8).unwrap();
         let mut stitch = Stitcher::new(&plan, 3, 1);
-        assert!(stitch.add(&plan.tiles[0], &[0.0; 10]).is_err());
+        assert!(
+            stitch
+                .add(&plan.tiles[0], &[0.0; 10], &mut |_, _| ())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn rows_come_once_in_order_and_only_a_tile_high_is_held() {
+        let (w, h) = (70u32, 300u32);
+        let image = gradient(w, h, 2);
+        let plan = TilePlan::new(w, h, 64, 16).unwrap();
+        let mut stitch = Stitcher::new(&plan, 2, 1);
+        assert_eq!(stitch.weights.len(), 70 * 64);
+        let mut next = 0;
+        let mut out: Vec<f32> = Vec::new();
+        let mut sink = |y: u32, rows: &[f32]| {
+            assert_eq!(y, next, "no row is skipped or sent twice");
+            assert_eq!(rows.len() % (70 * 2), 0);
+            next += (rows.len() / (70 * 2)) as u32;
+            out.extend_from_slice(rows);
+        };
+        for t in &plan.tiles {
+            stitch.add(t, &plan.cut(t, &image, 2), &mut sink).unwrap();
+        }
+        stitch.finish(&mut sink);
+        assert_eq!(next, h);
+        let worst = out
+            .iter()
+            .zip(&image)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(worst < 1e-3, "off by {worst}");
+    }
+
+    #[test]
+    fn tiles_with_nothing_in_them_are_left_out() {
+        let plan = TilePlan::new(300, 64, 100, 20).unwrap();
+        let mut out = Vec::new();
+        run_rows(
+            &plan,
+            1,
+            1,
+            |t| Ok((t.x == 0).then(|| vec![0.5; (t.width * t.height) as usize])),
+            |_, _| true,
+            &mut |_, rows| out.extend_from_slice(rows),
+        )
+        .unwrap();
+        assert_eq!(out.len(), 300 * 64);
+        // the one tile that answered is not thinned out where the others are missing
+        assert!((out[99] - 0.5).abs() < 1e-5);
+        assert_eq!(out[100], 0.0);
+
+        // whole rows of tiles missing at the top and the bottom still give every row once
+        let plan = TilePlan::new(40, 1000, 64, 16).unwrap();
+        let mut next = 0;
+        let mut lit = Vec::new();
+        run_rows(
+            &plan,
+            1,
+            2,
+            |t| {
+                let one = vec![1.0; (t.width * 2 * t.height * 2) as usize];
+                Ok((t.y == 480).then_some(one))
+            },
+            |_, _| true,
+            &mut |y, rows| {
+                assert_eq!(y, next);
+                next += (rows.len() / 80) as u32;
+                lit.extend(rows.chunks(80).map(|r| r[0] > 0.0));
+            },
+        )
+        .unwrap();
+        assert_eq!(next, 2000);
+        assert_eq!(lit.iter().position(|v| *v), Some(960));
+        assert_eq!(lit.iter().filter(|v| **v).count(), 128);
     }
 
     #[test]
