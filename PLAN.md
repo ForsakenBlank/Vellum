@@ -52,8 +52,8 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 6f | Shapes, pen tools and paths | Done | Opus 5.5 | high | 0.6% | 38.4% |
 | 6g | Layer styles, PSD saving, export dialogs | Done | Sonnet 5.5 | high | 0.6% | 39% |
 | 7a | AI runtime and model manager | Done | Opus 5.5 | high | 1% | 40% |
-| 7b | Background remover | Not started | Opus 5.5 | high | 1.2% | 41.2% |
-| 7c | Click to select (SAM 2) | Not started | Opus 5.5 | high | 1% | 42.2% |
+| 7b | Background remover | Done | Opus 5.5 | high | 1.2% | 41.2% |
+| 7c | Click to select (SAM 2) | Done | Opus 5.5 | high | 1% | 42.2% |
 | 7d | Batch background removal, AI selection extras | Not started | Sonnet 5.5 | high | 0.8% | 43% |
 | 7e | Object remover, upscale, face restore | Not started | Sonnet 5.5 | high | 1% | 44% |
 | 7f | Colourise, depth blur, sky replace, OCR | Not started | Sonnet 5.5 | high | 1% | 45% |
@@ -947,9 +947,11 @@ runs as a job with progress and cancel. tests for the mask refine maths; a playw
 #### 7c: Click to select with SAM 2
 
 **Done when:**
-- [ ] SAM 2 encoder and decoder running, image embedding cached per layer
-- [ ] Click to keep and click to remove in the background remover, with a hover preview
-- [ ] Smart Select tool: hover highlights, click adds, Alt click subtracts, gives a normal selection
+- [x] SAM 2 encoder and decoder running, image embedding cached per layer
+- [x] Click to keep and click to remove in the background remover, with a hover preview
+- [x] Smart Select tool: hover highlights, click adds, Alt click subtracts, gives a normal selection
+
+Notes from 7c: hovering takes 19 to 31 ms (median; 35 ms worst) and looking at a layer 1 to 1.7 seconds on 4 shared cloud cores; no graphics card was available. Tried for real in the desktop app too, model download included. `ObjectPicker` and `LookedAt` in `vellum-ai/src/objects.rs` take several clicks at once, including clicks to stay clear of, so 7d can ask for a sky or a subject at points it chooses; `ImageService::look_at_layer` keeps looked at layers. A recorded smart select or object click cannot replay without the model, like Remove background, so phase 16 must send those records through `select_object` and `cut_object`. See `ARCHITECTURE.md` section 28.
 
 **Model:** Opus 5.5 · **Effort:** high
 

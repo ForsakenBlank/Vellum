@@ -251,8 +251,17 @@ pub fn result_path(job: &JobSnapshot) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// true for a job that only got something ready, where the tool itself shows that it is
+fn is_quiet(job: &JobSnapshot) -> bool {
+    job.result
+        .as_ref()
+        .and_then(|r| r.get("quiet"))
+        .is_some_and(|v| v == true)
+}
+
 fn job_notification(job: &JobSnapshot) -> Option<NewNotification> {
     match job.state {
+        JobState::Completed if is_quiet(job) => None,
         JobState::Completed => {
             let new =
                 NewNotification::new(NotificationLevel::Success, &job.title).body("Finished.");
@@ -340,6 +349,17 @@ mod tests {
         );
         assert_eq!(list.items[0].action_label.as_deref(), Some("Open"));
         assert_eq!(changes.drain().len(), 1);
+    }
+
+    #[test]
+    fn a_quiet_job_only_speaks_up_when_it_fails() {
+        let center = NotificationCenter::new(EventBus::new());
+        let mut job = snapshot(1, JobState::Completed);
+        job.result = Some(json!({ "quiet": true }));
+        center.observe_job(&update(job));
+        assert!(center.list().items.is_empty());
+        center.observe_job(&update(snapshot(2, JobState::Failed)));
+        assert_eq!(center.list().items.len(), 1);
     }
 
     #[test]

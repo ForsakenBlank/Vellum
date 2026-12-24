@@ -248,14 +248,22 @@ fn tidy(mut mask: ObjectMask, clicks: &[Click]) -> ObjectMask {
         .filter(|c| c.on_picture())
         .map(|c| mask.cell(c.at))
         .collect();
+    // specks first: the pinholes of a speck go with it, and must not be filled after
+    flip_small(&mut mask, true, speck, &asked);
+    flip_small(&mut mask, false, speck, &asked);
+    mask
+}
+
+/// moves every piece of up to `most` cells, inside the object or outside it, to the other
+/// side of the edge
+fn flip_small(mask: &mut ObjectMask, inside: bool, most: usize, asked: &[usize]) {
     let (w, h) = (mask.width as usize, mask.height as usize);
-    let mut seen = vec![false; mask.logits.len()];
+    let mut seen: Vec<bool> = mask.logits.iter().map(|v| (*v > 0.0) != inside).collect();
     let mut piece = Vec::new();
     for start in 0..seen.len() {
         if seen[start] {
             continue;
         }
-        let inside = mask.logits[start] > 0.0;
         piece.clear();
         piece.push(start);
         seen[start] = true;
@@ -270,26 +278,20 @@ fn tidy(mut mask: ObjectMask, clicks: &[Click]) -> ObjectMask {
                 (y + 1 < h).then(|| at + w),
             ];
             for n in around.into_iter().flatten() {
-                if !seen[n] && (mask.logits[n] > 0.0) == inside {
+                if !seen[n] {
                     seen[n] = true;
                     piece.push(n);
                 }
             }
         }
-        if piece.len() <= speck && !piece.iter().any(|at| asked.contains(at)) {
+        if piece.len() <= most && !piece.iter().any(|at| asked.contains(at)) {
             for &at in &piece {
-                // the same distance on the other side, and never right on the edge. pieces
-                // found later see this one as part of what is around it.
-                let v = mask.logits[at];
-                mask.logits[at] = if inside {
-                    -v.abs().max(1.0)
-                } else {
-                    v.abs().max(1.0)
-                };
+                // the same distance on the other side, and never right on the edge
+                let v = mask.logits[at].abs().max(1.0);
+                mask.logits[at] = if inside { -v } else { v };
             }
         }
     }
-    mask
 }
 
 struct Seen {
@@ -445,6 +447,12 @@ mod tests {
         assert_eq!(&clean[8][8..9], "#");
         assert_eq!(&clean[0][0..1], ".");
         assert_eq!(clean[3], rows[3]);
+        // a speck with a pinhole of its own goes whole
+        let mut ring = noisy.clone();
+        for (x, y) in [(0, 19), (1, 18), (0, 17)] {
+            ring.logits[y * 20 + x] = 5.0;
+        }
+        assert_eq!(drawn(&tidy(ring, &[Click::keep([0.5, 0.5])])), clean);
         // the same speck stays when it is what was clicked
         let kept = drawn(&tidy(noisy, &[Click::keep([0.01, 0.01])]));
         assert_eq!(&kept[0][0..1], "#");

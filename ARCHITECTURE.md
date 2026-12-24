@@ -1030,7 +1030,7 @@ The p95 frames are the ones where the brush crosses into new display tiles. The 
 - Text on a path follows the first subpath of a saved path or a path shape. Font previews in the browser are drawn by the engine one batch at a time, so a long scroll fills in as it goes.
 - Layer styles: a gradient overlay is drawn across the canvas, not the layer, so it needs "Align with layer"; group and adjustment layers cannot be styled; user style presets live in the window's local storage. Saving a PSD draws the style into the pixels, so it cannot be edited again after reopening the PSD.
 - Save for web: a picture over 4 megapixels is previewed in a 2048 pixel region, so zooming far out shows only that part; the file size is always the whole file's. Optimised pixels are shown as decoded, so a colour profile that was not embedded shows as sRGB.
-- Step 6g once saw the window under a software WebKitGTK leave the picture canvas stale after a shape was added, until something else repainted. The phase 6 review could not make it happen again: seven shapes in a row, each checked on the X screen itself a second later, all showed. The frame loop asks for tiles and draws again on every `image:changed`, so if it comes back the cause is likely the webview's presentation of the WebGL canvas, not the engine.
+- Step 6g once saw the window under a software WebKitGTK leave the picture canvas stale after a shape was added, until something else repainted. The phase 6 review could not make it happen again: seven shapes in a row, each checked on the X screen itself a second later, all showed. The frame loop asks for tiles and draws again on every `image:changed`, so if it comes back the cause is likely the webview's presentation of the WebGL canvas, not the engine. Step 7c saw the picture lag one change behind with `WEBKIT_DISABLE_COMPOSITING_MODE=1` set, and not without it, which fits.
 - Export layers to files with trim cuts at the canvas edge, like Photoshop. Healing from a source point off the picture reads see through pixels and leaves dark marks.
 
 ## 26. AI runtime and models
@@ -1146,3 +1146,66 @@ A photo opened from the home card opens as a normal image document; `cutoutStore
 - Large layers use a lot of memory while the mode is open. A layer over 200 megapixels is refused.
 - The blurred background and kept shadow are worked out when they are picked, not again after each brush stroke.
 - A recorded Remove background cannot replay on its own, because commands do not run models.
+
+## 28. Click to select
+
+Crates: `vellum-ai` (`objects.rs`, `vision.rs`), `vellum-image` (`objects.rs`, `cutout.rs`, `service/objects.rs`). Window: `ui/src/workspaces/image/objects/`, and the touch up part of `cutout/`. Step 7c.
+
+```
+ look_at_layer (a job, once per layer) ── ObjectPicker::look ── SAM 2 encoder ── Embedding
+                                                                                    │ kept, the last 4
+ pointer moves ── object_outline ── LookedAt::pick ── SAM 2 decoder ── small mask ──┤
+                        │                                                           │
+                        └── contours ── lines the window draws                      ▼
+ click ── select_object / cut_object ── cover: the mask fitted to the picture ── selection or cutout
+```
+
+### Looking once, answering often
+
+- **Two halves.** The encoder sees the layer squeezed to 1024 by 1024 and leaves about 17 MB. The decoder turns that and some clicks into a mask of 256 by 256. The encoder's session is closed after each look; the decoder's stays open in `AiService`, and deleting the model closes it.
+- **The cache belongs to pixels.** Looks are found by the stamp of the layer's content (`cutout::content_stamp`), so selecting, masking and changing opacity keep them, painting makes a new one, and undo finds the old one again. The last four are kept. Asking twice gives the same job, and a look at pixels that are gone is cancelled.
+- **The decoder always runs on the processor.** It is quick there, and sending the embedding to a graphics card for each move of the pointer would eat what the card saves. The encoder uses the chosen device, with the usual fallback.
+- **The first pick happens inside the job,** so opening the decoder is not felt on the first hover.
+
+### From clicks to a mask
+
+- **Prompt.** Clicks are shares of the layer, 0 to 1. Those off the picture are dropped, and with none left on an object nothing is asked.
+- **Which mask.** One click can mean a part, a thing or a group, so the model answers with three masks and a score for each. The best scored mask that respects every click wins. Specks under 2 percent of the object go, then pinholes of that size are filled, unless a click asked for that piece.
+- **The outline** is traced from the small mask by marching squares, which puts it between cells by their values, so it is smooth at any zoom without stretching the mask.
+- **The fit** (`cover`) works only on the part of the layer the object is in: the logits are stretched and cut to nearly in or out, so doubts do not leave a half selected ghost, then `matte::refine` fits the edge to the picture's own.
+- **Merging.** `image.select.object` meets the selection with `Combine`, like the wand. `image.cutout.object` folds into `touched` and `kept` exactly like a brush stroke (section 27), so clicks, strokes and sliders mix in any order.
+
+What a hover shows is what a click picks: both ask with the one point under the pointer. Earlier clicks are not sent along, because then the same spot would pick different things depending on what came before, and undo would have to change it back.
+
+### In the window
+
+`useLook` keeps the active layer ready while the tool or mode is open. After a stop or a failed job it waits for the person, or every change would restart a download they stopped. `objectPointer` asks one question at a time and always about the newest place, so a slow computer shows fewer outlines rather than late ones. In smart select a plain click adds, Shift always adds and Alt always subtracts; the options bar can make a plain click replace, subtract or intersect.
+
+A job whose result says `quiet` sends no notification when it finishes. Looking at a layer is one, since it repeats after each change to the pixels.
+
+### Hover latency
+
+`cargo run --release -p vellum-image --example pick_objects`, 4 cores of a Xeon at 2.3 GHz, ONNX Runtime 1.32 on the processor, 60 points spread over each photo. The machine is a shared cloud one whose speed drifts, so these are the ranges over six runs of each photo:
+
+| | 512x512 photo | 4800x3200 photo |
+|---|---|---|
+| encoder, once per layer | 1.0 to 1.6 s | 1.0 to 1.7 s |
+| hover, decoder and outline, median | 19 to 31 ms | 20 to 31 ms |
+| hover, worst | 21 to 34 ms | 21 to 35 ms |
+| click, up to the fitted mask, median | 33 to 69 ms | 101 to 133 ms |
+| click, worst | 54 to 74 ms | 257 to 314 ms |
+
+The model alone, called straight from Python, took 23 to 29 ms on the same machine in its slow spells, so choosing, tidying and tracing the mask add next to nothing. The size of the photo does not matter to a hover either, because the model always sees the same size. Sending the outline to the window and drawing it are not in these numbers; the longest had about 4000 points. With every core busy with a build, the decoder took 65 to 100 ms.
+
+### Alternatives considered
+
+- *SAM 2.1 small or base.* Better on hard edges, but larger downloads and slower to look, and the fit to the picture's edges makes up much of the difference. The registry can take a second model later.
+- *Sending the mask as an image for the preview.* Simpler, but it has to be stretched and tinted in the window and has no crisp edge.
+- *Drawing the preview in the engine,* like the cutout views. It would redraw tiles on every move of the pointer.
+
+### Known limits
+
+- Only the processor was tried; no graphics card was available.
+- One layer at a time: smart select does not sample all layers.
+- The model sees the layer at 1024 by 1024, so small things in a very big photo can be missed or merged.
+- A recorded object click cannot replay on its own, because commands do not run models.

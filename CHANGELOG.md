@@ -4,6 +4,23 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7c: click to select (2026-12-24)
+
+Added
+
+- Smart select (N, or the toolbox): point at an object and it lights up, click to add it to the selection, Alt click to take it away. Shift click always adds, also when a plain click is set to start a new selection. The result is an ordinary selection for every other tool, and each click undoes on its own.
+- Remove background: switch Touch up to Click objects (C) and click a whole object to keep or erase it. Pointing at it shows first what the click would change, green to keep and red to erase. Clicks and brush strokes mix freely, and the edge sliders still work afterwards.
+- Both use Segment Anything 2.1 (tiny) on this computer, a 155 MB download the first time. It looks at each layer once, as a job with progress and a stop button, then answers as the pointer moves.
+
+Changed
+
+- Clear brush strokes in Remove background is now Clear touch ups, and clears clicked objects too.
+- Pictures smaller than a model's input are blended up instead of enlarged in blocks, which gives the models a better look at small photos.
+
+Fixed
+
+- The marching ants did not change when a selection changed without its outer bounds changing, such as when a hole was cut in it.
+
 ### Phase 7, step 7b: background remover (2026-12-23)
 
 Added

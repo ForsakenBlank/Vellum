@@ -123,7 +123,8 @@ impl ImageService {
                     rect,
                     seen,
                 });
-                Ok(serde_json::json!({ "layer": layer }))
+                // the tool lights up when it is ready, so no notification is needed
+                Ok(serde_json::json!({ "layer": layer, "quiet": true }))
             },
         );
         looks.busy.push(Looking {
