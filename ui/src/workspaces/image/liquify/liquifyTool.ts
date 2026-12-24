@@ -1,6 +1,7 @@
 import type { ViewportTool } from "../../../components/viewport/tool";
-import { circle } from "../toolKit";
+import { circle, strokePath } from "../toolKit";
 import { type Pt } from "../toolKit";
+import type { FaceBox } from "./faceModel";
 import type { FreezeMask } from "./freezeMask";
 import {
   type LiquifyOptions,
@@ -24,6 +25,8 @@ export interface LiquifyDeps {
   send: (brush: LiquifyBrush, points: Pt[]) => Promise<unknown>;
   mask: FreezeMask;
   showMask: () => boolean;
+  /** the face being reshaped, to mark it */
+  boxed: () => FaceBox | null;
   /** a key picked another tool */
   pick: (tool: LiquifyTool) => void;
 }
@@ -120,6 +123,27 @@ export function liquifyTool(deps: LiquifyDeps): ViewportTool {
     },
     draw: (g, cx) => {
       if (deps.showMask()) deps.mask.draw(g, cx);
+      const face = deps.boxed();
+      if (face) {
+        const [x, y, w, h] = face;
+        g.save();
+        g.setLineDash([6 * cx.dpr(), 4 * cx.dpr()]);
+        g.lineWidth = cx.dpr();
+        g.strokeStyle = "white";
+        strokePath(
+          g,
+          cx,
+          [
+            [x, y],
+            [x + w, y],
+            [x + w, y + h],
+            [x, y + h],
+          ],
+          true,
+        );
+        g.stroke();
+        g.restore();
+      }
       if (hover) circle(g, cx, hover, deps.options().size / 2);
       return false;
     },

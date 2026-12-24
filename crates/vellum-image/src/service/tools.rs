@@ -224,6 +224,7 @@ impl ImageService {
         let l = live.entry(id.to_owned()).or_default();
         l.preview.mesh = Some((lid, Arc::new(mesh.clone())));
         l.warp = Some((lid, mesh));
+        l.face.clear();
         Ok(lid)
     }
 
@@ -244,7 +245,7 @@ impl ImageService {
             if points.len() == 1 {
                 mesh.liquify(&brush, points[0], [0.0, 0.0]);
             }
-            l.preview.mesh = Some((*lid, Arc::new(mesh.clone())));
+            l.preview.mesh = Some((*lid, Arc::new(crate::face::with_offsets(mesh, &l.face))));
         }
         self.refresh(id);
         Ok(())
@@ -269,7 +270,10 @@ impl ImageService {
             let mut live = self.inner.live.lock();
             let l = live.get_mut(id).ok_or("Nothing is being warped.")?;
             l.preview.mesh = None;
-            l.warp.take()
+            let face = std::mem::take(&mut l.face);
+            l.warp
+                .take()
+                .map(|(lid, mesh)| (lid, crate::face::with_offsets(&mesh, &face)))
         };
         let result = match warp {
             Some((lid, mesh)) if keep && !mesh.is_identity() => {

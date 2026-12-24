@@ -14,6 +14,7 @@ pub mod compose;
 pub mod cutout;
 pub mod document;
 pub mod export;
+pub mod face;
 pub mod fills;
 pub mod flatten;
 pub mod fonts;

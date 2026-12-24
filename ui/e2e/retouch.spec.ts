@@ -225,6 +225,32 @@ test.describe("liquify and puppet warp", () => {
     expect((await warpsOf(page)).at(-1)).toMatchObject({ call: "end", keep: false });
   });
 
+  test("face aware sliders reshape the chosen face", async ({ page }) => {
+    await newPicture(page);
+    await menu(page, "Filter", "Liquify");
+    const dialog = page.getByTestId("liquify");
+    await dialog.getByRole("button", { name: "Find faces" }).click();
+    await expect(dialog.getByRole("status")).toContainText("Looking for faces");
+    await page.evaluate(() => {
+      (window as unknown as { __fake: { finishJobs: () => void } }).__fake.finishJobs();
+    });
+    for (const group of ["Eyes", "Nose", "Mouth", "Face shape"]) {
+      await expect(dialog.getByRole("group", { name: group })).toBeVisible();
+    }
+
+    await dialog.getByRole("radio", { name: "Face 2" }).click();
+    await dialog.getByRole("slider", { name: "Smile", exact: true }).fill("60");
+    await expect
+      .poll(async () => (await warpsOf(page)).filter((w) => w.call === "faces").at(-1)?.shapes)
+      .toMatchObject([{ smile: 0 }, { smile: 0.6 }]);
+
+    // restore all puts the sliders back too
+    await dialog.getByRole("button", { name: "Restore all" }).click();
+    await expect(dialog.getByRole("slider", { name: "Smile", exact: true })).toHaveValue("0");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
   test("puppet warp adds pins, bends with them and takes them off with alt click", async ({
     page,
   }) => {

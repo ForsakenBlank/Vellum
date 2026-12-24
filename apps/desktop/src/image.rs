@@ -14,6 +14,7 @@ use vellum_image::ai_select::AiTarget;
 use vellum_image::cutout::{CutoutBrush, CutoutSettings};
 use vellum_image::document::LayerId;
 use vellum_image::export::ExportOptions;
+use vellum_image::face::FaceShape;
 use vellum_image::fonts::{FontFamily, GoogleFont};
 use vellum_image::outputs::{LayerExport, WebOptions, WebPreview};
 use vellum_image::paint::{BrushSettings, StrokePoint};
@@ -406,6 +407,22 @@ pub async fn image_warp_begin(
         images.warp_begin(&document, layer, density)
     })
     .await
+}
+
+/// finds the faces in the layer liquify is open on, as a job
+#[tauri::command]
+pub async fn image_find_faces(state: State<'_, AppState>, document: String) -> IpcResult<JobId> {
+    off_main(&state, move |images| images.find_faces(&document)).await
+}
+
+/// reshapes the faces found, one set of sliders for each
+#[tauri::command]
+pub async fn image_face_shape(
+    state: State<'_, AppState>,
+    document: String,
+    shapes: Vec<FaceShape>,
+) -> IpcResult<()> {
+    off_main(&state, move |images| images.face_shape(&document, &shapes)).await
 }
 
 #[tauri::command]

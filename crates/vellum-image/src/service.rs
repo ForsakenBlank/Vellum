@@ -122,6 +122,8 @@ struct Live {
     edges: Option<Arc<EdgeMap>>,
     /// liquify or puppet warp in progress, on this layer
     warp: Option<(LayerId, crate::warp::Mesh)>,
+    /// what the face sliders add to each point of the warp's mesh
+    face: Vec<[f32; 2]>,
     /// the canvas size the viewport was opened with
     size: Option<(u32, u32)>,
 }
@@ -139,6 +141,9 @@ struct Inner {
     finder: Mutex<Option<Arc<dyn vellum_ai::SubjectFinder>>>,
     /// what click to select knows about the layers it looked at
     looks: Mutex<objects::Looks>,
+    /// finds faces for face aware liquify, and the ones it found last
+    face_finder: Mutex<Option<Arc<dyn vellum_ai::FaceFinder>>>,
+    faces: Mutex<Option<face::FoundFaces>>,
     /// open fixes of batch results, by their id: where saving them writes the result
     fixes: Mutex<HashMap<String, batch::FixLink>>,
 }
@@ -183,6 +188,8 @@ impl ImageService {
                 contents: Mutex::default(),
                 finder: Mutex::default(),
                 looks: Mutex::default(),
+                face_finder: Mutex::default(),
+                faces: Mutex::default(),
                 fixes: Mutex::default(),
             }),
         };
@@ -894,6 +901,7 @@ impl ImageService {
 
 pub mod batch;
 pub mod cutout;
+pub mod face;
 pub mod objects;
 pub mod select;
 pub mod tools;

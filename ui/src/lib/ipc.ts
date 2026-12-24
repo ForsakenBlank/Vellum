@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import type { AiTarget } from "../bindings/AiTarget";
+import type { FaceShape } from "../bindings/FaceShape";
 import type { FontFamily } from "../bindings/FontFamily";
 import type { FontPreview } from "../bindings/FontPreview";
 import type { GoogleFont } from "../bindings/GoogleFont";
@@ -240,6 +241,11 @@ export const ipc = {
   // phase 6d: liquify and puppet warp share one live mesh, shown through the gpu session
   imageWarpBegin: (document: string, layer: number | null, density: number | null) =>
     invoke<number>("image_warp_begin", { document, layer, density }),
+  /** finds the faces in the layer liquify is open on, as a job */
+  imageFindFaces: (document: string) => invoke<JobId>("image_find_faces", { document }),
+  /** reshapes the faces found, one set of sliders for each */
+  imageFaceShape: (document: string, shapes: FaceShape[]) =>
+    invoke<null>("image_face_shape", { document, shapes }),
   imageLiquify: (document: string, brush: LiquifyBrush, points: [number, number][]) =>
     invoke<null>("image_liquify", { document, brush, points }),
   imagePuppet: (document: string, pins: Pin[], rigidity: number | null) =>

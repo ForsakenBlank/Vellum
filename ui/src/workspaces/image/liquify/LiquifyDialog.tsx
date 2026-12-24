@@ -26,7 +26,9 @@ import { WarpPanel } from "../warp/WarpPanel";
 import { warpArea } from "../warp/meshMath";
 import { useLive } from "../warp/useLive";
 import { useWarpSession } from "../warp/warpSession";
+import { FaceControls } from "./FaceControls";
 import { FreezeMask } from "./freezeMask";
+import type { FaceBox } from "./faceModel";
 import {
   LIQUIFY_TOOLS,
   type LiquifyOptions,
@@ -36,6 +38,7 @@ import {
   toolForKey,
 } from "./liquifyModel";
 import { liquifyTool } from "./liquifyTool";
+import { useFaces } from "./useFaces";
 
 const ICONS: Record<LiquifyTool, LucideIcon> = {
   forwardWarp: Hand,
@@ -85,6 +88,17 @@ export function LiquifyDialog({
   );
   const mask = useMemo(() => new FreezeMask(area), [area]);
   const { enqueue } = session;
+  const faces = useFaces(doc, enqueue, fail);
+  // the face the sliders are for is boxed on the picture when there are several
+  const boxed =
+    faces.phase.kind === "found" && faces.phase.boxes.length > 1
+      ? faces.phase.boxes[faces.chosen]
+      : undefined;
+  const box = useLive<{ rect: FaceBox | null }>({ rect: null });
+  useEffect(() => {
+    box.set({ rect: boxed ?? null });
+    view?.redraw();
+  }, [box, boxed, view]);
 
   const pick = useCallback((tool: LiquifyTool) => {
     setOptions((o) => ({ ...o, tool }));
@@ -97,9 +111,10 @@ export function LiquifyDialog({
           enqueue(() => ipc.imageLiquify(doc, brush, points)).catch(fail),
         mask,
         showMask: () => live.get().showMask,
+        boxed: () => box.get().rect,
         pick,
       }),
-    [doc, enqueue, fail, mask, pick, live],
+    [doc, enqueue, fail, mask, pick, live, box],
   );
   useEffect(() => {
     onTool(tool);
@@ -113,6 +128,7 @@ export function LiquifyDialog({
   };
   const restoreAll = () => {
     mask.clear();
+    faces.rest();
     void session
       .end(false, "")
       .then(() => session.begin())
@@ -260,6 +276,7 @@ export function LiquifyDialog({
         Drag on the picture to push it around. Paint the freeze mask over what should stay put. Alt
         does nothing here; Esc leaves the picture as it was.
       </p>
+      <FaceControls faces={faces} ready={session.ready} />
     </WarpPanel>
   );
 }

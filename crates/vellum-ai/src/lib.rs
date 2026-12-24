@@ -6,6 +6,7 @@ pub mod background;
 pub mod checksum;
 pub mod download;
 pub mod error;
+pub mod faces;
 pub mod fallback;
 pub mod objects;
 pub mod provider;
@@ -19,6 +20,7 @@ pub mod vision;
 
 pub use background::{CutoutQuality, Matte, SubjectFinder};
 pub use error::AiError;
+pub use faces::{CropAt, Face, FaceFinder};
 pub use objects::{Click, LookedAt, ObjectMask, ObjectPicker};
 pub use provider::{AiProvider, Device};
 pub use runtime::{Runtime, RuntimeStatus};

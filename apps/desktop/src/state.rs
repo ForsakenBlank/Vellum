@@ -64,6 +64,7 @@ impl AppState {
         let ai = AiService::start(&services);
         images.set_subject_finder(Arc::new(ai.clone()));
         images.set_object_picker(Arc::new(ai.clone()));
+        images.set_face_finder(Arc::new(ai.clone()));
         Ok(Self {
             services,
             media,

@@ -1332,6 +1332,43 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       fake.warps.push({ call: "begin", layer: args.layer, density: args.density });
       return args.layer ?? image.active;
     },
+    image_find_faces: (args) => {
+      const doc = findDoc(args.document);
+      const id = nextJob++;
+      const job: Json = {
+        id,
+        title: "Find faces",
+        resource: "cpu",
+        priority: "normal",
+        state: "running",
+        progress: null,
+        message: "Looking for faces",
+        etaSecs: null,
+        elapsedSecs: 1,
+        attempt: 0,
+        maxRetries: 0,
+        background: false,
+        owner: doc.id,
+        subject: null,
+        error: null,
+        result: null,
+        revision: 0,
+      };
+      jobUpdate(job);
+      fake.pendingJobs.push(() => {
+        if (jobs.get(id)?.state !== "running") return;
+        const faces = [
+          [100, 100, 200, 240],
+          [500, 120, 180, 220],
+        ];
+        jobUpdate({ ...job, state: "completed", progress: 1, message: null, result: { faces } });
+      });
+      return id;
+    },
+    image_face_shape: (args) => {
+      fake.warps.push({ call: "faces", shapes: args.shapes });
+      return null;
+    },
     image_liquify: (args) => {
       fake.warps.push({ call: "liquify", brush: args.brush, points: args.points });
       return null;

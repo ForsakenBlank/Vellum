@@ -129,6 +129,8 @@ pub fn run() {
             image::image_filter_thumbnails,
             image::image_warp_begin,
             image::image_liquify,
+            image::image_find_faces,
+            image::image_face_shape,
             image::image_puppet,
             image::image_warp_end,
             image::image_fonts,
