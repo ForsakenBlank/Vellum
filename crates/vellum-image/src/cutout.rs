@@ -33,6 +33,7 @@ use crate::fills::FillLayer;
 use crate::flatten;
 use crate::format::stamp;
 use crate::matte::{self, EdgeColors, Refine};
+use crate::objects::{self, FoundObject};
 use crate::paint::{BrushSettings, BrushTool, Stroke, StrokePoint};
 use crate::raster::{Depth, Raster, tile_rect, tiles_under};
 use crate::selection::{ColorBuf, GrayBuf};
@@ -409,7 +410,7 @@ pub fn picture(doc: &ImageDocument, id: LayerId) -> Result<Arc<ColorBuf>, String
             layer.name
         ));
     }
-    if u64::from(rect.w) * u64::from(rect.h) > MAX_PIXELS {
+    if !fits_in_memory(rect) {
         return Err(
             "This layer is too big for Remove background. Make the image smaller first.".into(),
         );
@@ -422,6 +423,18 @@ pub fn picture(doc: &ImageDocument, id: LayerId) -> Result<Arc<ColorBuf>, String
     {
         return Ok(seen.clone());
     }
+    let buf = Arc::new(pixels_in(doc, layer, rect)?);
+    *SEEN.lock() = Some((key, buf.clone()));
+    Ok(buf)
+}
+
+/// false for a layer too big to work on in one piece
+pub fn fits_in_memory(rect: IRect) -> bool {
+    rect.area() <= MAX_PIXELS
+}
+
+/// like [`picture`], for one part of a layer and without keeping it
+pub fn pixels_in(doc: &ImageDocument, layer: &Layer, rect: IRect) -> Result<ColorBuf, String> {
     let mut buf = match layer.raster() {
         Some(r) => ColorBuf::from_raster(r, rect),
         None => {
@@ -439,8 +452,6 @@ pub fn picture(doc: &ImageDocument, id: LayerId) -> Result<Arc<ColorBuf>, String
             }
         }
     }
-    let buf = Arc::new(buf);
-    *SEEN.lock() = Some((key, buf.clone()));
     Ok(buf)
 }
 
@@ -1108,22 +1119,84 @@ impl Edit for CutoutStroke {
                 }
             }
         };
-        let keep = f32::from(u8::from(self.brush.keep));
-        cut.touched
-            .update(area, |x, y, v| v[0] += (1.0 - v[0]) * cover.get(x, y, 0));
-        cut.kept
-            .update(area, |x, y, v| v[0] += (keep - v[0]) * cover.get(x, y, 0));
-        if cut.settings.decontaminate > 0.0 {
-            let pic = picture(doc, id)?;
-            // colours near the stroke change with the mask it changed
-            let near = area
-                .expand(EdgeColors::reach(pic.rect) as i32)
-                .intersect(&pic.rect);
-            let values = GrayBuf::from_raster(&result, colors_reach(near, &pic));
-            take_colors(&mut cut, &layer, &values, &pic, near);
+        fold(&mut cut, self.brush.keep, area, |x, y| cover.get(x, y, 0));
+        repaint(doc, id, &layer, cut, result, area)
+    }
+}
+
+/// adds a keep or an erase to what was done to a cutout by hand
+fn fold(cut: &mut Cutout, keep: bool, area: IRect, cover: impl Fn(i32, i32) -> f32 + Sync) {
+    let keep = f32::from(u8::from(keep));
+    cut.touched
+        .update(area, |x, y, v| v[0] += (1.0 - v[0]) * cover(x, y));
+    cut.kept
+        .update(area, |x, y, v| v[0] += (keep - v[0]) * cover(x, y));
+}
+
+/// puts a mask that changed inside `area` on the layer
+fn repaint(
+    doc: &mut ImageDocument,
+    id: LayerId,
+    layer: &Layer,
+    mut cut: Cutout,
+    mask: Raster,
+    area: IRect,
+) -> Result<(), String> {
+    if cut.settings.decontaminate > 0.0 {
+        let pic = picture(doc, id)?;
+        // colours near the change go with the mask it changed
+        let near = area
+            .expand(EdgeColors::reach(pic.rect) as i32)
+            .intersect(&pic.rect);
+        let values = GrayBuf::from_raster(&mask, colors_reach(near, &pic));
+        take_colors(&mut cut, layer, &values, &pic, near);
+    }
+    put_mask(doc, id, mask, cut);
+    Ok(())
+}
+
+/// keeps or removes a whole object that was clicked on
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutoutObject {
+    pub id: Option<LayerId>,
+    /// the click, in document pixels
+    pub at: [f32; 2],
+    /// true brings the object back, false takes it away
+    pub keep: bool,
+    /// the object the model picked before the command ran
+    #[serde(skip)]
+    pub found: Option<FoundObject>,
+}
+
+impl Edit for CutoutObject {
+    const KIND: &'static str = "image.cutout.object";
+    const TITLE: &'static str = "Keep or remove object";
+    const DESCRIPTION: &'static str = "Keep or remove the object at a point of a cutout.";
+    fn name(&self) -> String {
+        if self.keep {
+            "Keep object".into()
+        } else {
+            "Remove object".into()
         }
-        put_mask(doc, id, result, cut);
-        Ok(())
+    }
+    fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
+        let id = pick(doc, self.id)?;
+        let layer = subject(doc, id)?.clone();
+        let mut cut = Cutout::of(&layer).ok_or("Remove the layer's background first.")?;
+        let found = self.found.as_ref().ok_or(objects::NEEDS_MODEL)?;
+        let cover = objects::cover(doc, &layer, found)?;
+        let mut mask = layer
+            .mask
+            .as_ref()
+            .map(|m| m.raster.clone())
+            .ok_or("Remove the layer's background first.")?;
+        let to = f32::from(u8::from(self.keep));
+        mask.update(cover.rect, |x, y, v| {
+            v[0] += (to - v[0]) * cover.get(x, y);
+        });
+        fold(&mut cut, self.keep, cover.rect, |x, y| cover.get(x, y));
+        repaint(doc, id, &layer, cut, mask, cover.rect)
     }
 }
 
@@ -1389,6 +1462,56 @@ mod tests {
         desk.edit(ClearCutoutPaint { id: Some(desk.id) })
             .expect("clear");
         assert!(desk.mask(15, 15) < 0.01 && desk.mask(60, 40) > 0.99);
+    }
+
+    /// a click on a square of 20 pixels around a point
+    fn object(desk: &Desk, keep: bool, at: (i32, i32)) -> CutoutObject {
+        let layer = desk.layer();
+        let logits = (0..W * H)
+            .map(|i| 10 - (i % W - at.0).abs().max((i / W - at.1).abs()))
+            .map(|v| v as f32 * 4.0)
+            .collect();
+        CutoutObject {
+            id: Some(desk.id),
+            at: [at.0 as f32, at.1 as f32],
+            keep,
+            found: Some(FoundObject {
+                mask: Arc::new(vellum_ai::ObjectMask {
+                    width: W as u32,
+                    height: H as u32,
+                    logits,
+                    score: 1.0,
+                }),
+                stamp: content_stamp(layer),
+                rect: layer.bounds(),
+            }),
+        }
+    }
+
+    #[test]
+    fn clicked_objects_merge_into_the_mask_like_strokes() {
+        let mut desk = Desk::new(Depth::U8);
+        assert!(desk.mask(15, 70) < 0.01 && desk.mask(60, 40) > 0.99);
+        desk.edit(object(&desk, true, (15, 70))).expect("keep");
+        desk.edit(object(&desk, false, (60, 40))).expect("remove");
+        assert!(desk.mask(15, 70) > 0.99, "brought back");
+        assert!(desk.mask(60, 40) < 0.01, "taken away");
+        assert!(desk.mask(60, 22) > 0.99, "the rest of the subject stays");
+        assert!(desk.cut().painted());
+        // the sliders redo the edge under the clicks
+        desk.set(|s| s.edge = 0.6);
+        desk.set(|s| s.hair = 0.9);
+        assert!(desk.mask(15, 70) > 0.99 && desk.mask(60, 40) < 0.01);
+        // the last one wins, whether it was a brush or a click
+        desk.stroke(false, (15.0, 70.0));
+        assert!(desk.mask(15, 70) < 0.01);
+        desk.edit(object(&desk, true, (15, 70))).expect("again");
+        assert!(desk.mask(15, 70) > 0.99);
+        desk.history.undo(&mut desk.doc).expect("undo");
+        assert!(desk.mask(15, 70) < 0.01);
+        desk.edit(ClearCutoutPaint { id: Some(desk.id) })
+            .expect("clear");
+        assert!(desk.mask(15, 70) < 0.01 && desk.mask(60, 40) > 0.99);
     }
 
     #[test]

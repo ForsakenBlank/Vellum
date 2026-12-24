@@ -90,7 +90,7 @@ impl ImageService {
     }
 
     /// runs a slow edit on a copy first, so the document is not locked while it works
-    fn run_ahead<E: Edit>(&self, id: &str, edit: E) -> Result<(), String> {
+    pub(super) fn run_ahead<E: Edit>(&self, id: &str, edit: E) -> Result<(), String> {
         let doc = self.read(id, ImageDocument::clone)?;
         let cmd = Cmd::ahead(edit, &doc)?;
         let result = self
@@ -188,8 +188,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
+    use vellum_ai::DrawAt;
     use vellum_ai::Matte;
-    use vellum_ai::background::DrawAt;
     use vellum_core::app::{AppPaths, AppServices};
     use vellum_core::jobs::JobState;
     use vellum_gpu::{ColorTransform, IRect, ViewHub};

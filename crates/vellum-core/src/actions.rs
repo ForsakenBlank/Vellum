@@ -338,6 +338,9 @@ app_commands! {
     ToolWandCycle = "image.tool.wand_cycle", "Image tools", "Next wand tool",
         "Switch between the magic wand and the quick selection brush.",
         |ctx| { ui(ctx, "image.tool.wand_cycle") }
+    ToolSmartSelect = "image.tool.smart_select", "Image tools", "Smart select tool",
+        "Point at an object and click to select it.",
+        |ctx| { ui(ctx, "image.tool.smart_select") }
     ToolCrop = "image.tool.crop", "Image tools", "Crop tool",
         "Cut the picture down, straighten it or fix its perspective.",
         |ctx| { ui(ctx, "image.tool.crop") }

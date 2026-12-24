@@ -217,8 +217,14 @@ fn soften<const N: usize>(src: &[[f32; N]], w: usize, h: usize, radius: usize) -
 
 /// a model's small mask stretched over `rect`
 pub fn stretch(data: &[f32], w: u32, h: u32, rect: IRect) -> GrayBuf {
-    let mut out = GrayBuf::new(rect);
-    if rect.is_empty() || w == 0 || h == 0 || data.len() < (w * h) as usize {
+    stretch_part(data, w, h, rect, rect)
+}
+
+/// the piece of a mask stretched over `rect` that lies in `part`
+pub fn stretch_part(data: &[f32], w: u32, h: u32, rect: IRect, part: IRect) -> GrayBuf {
+    let part = part.intersect(&rect);
+    let mut out = GrayBuf::new(part);
+    if part.is_empty() || w == 0 || h == 0 || data.len() < (w * h) as usize {
         return out;
     }
     let (wu, hu) = (w as usize, h as usize);
@@ -227,12 +233,15 @@ pub fn stretch(data: &[f32], w: u32, h: u32, rect: IRect) -> GrayBuf {
         let u = ((i as f32 + 0.5) * k - 0.5).clamp(0.0, (n - 1) as f32);
         (u as usize, (u as usize + 1).min(n - 1), u.fract())
     };
-    let across: Vec<_> = (0..rect.w as usize).map(|x| split(x, kx, wu)).collect();
+    let (left, top) = ((part.x - rect.x) as usize, (part.y - rect.y) as usize);
+    let across: Vec<_> = (0..part.w as usize)
+        .map(|x| split(left + x, kx, wu))
+        .collect();
     out.data
-        .par_chunks_mut(rect.w as usize)
+        .par_chunks_mut(part.w as usize)
         .enumerate()
         .for_each(|(y, row)| {
-            let (y0, y1, fy) = split(y, ky, hu);
+            let (y0, y1, fy) = split(top + y, ky, hu);
             for (o, &(x0, x1, fx)) in row.iter_mut().zip(&across) {
                 let line = |y: usize| {
                     let (a, b) = (data[y * wu + x0], data[y * wu + x1]);

@@ -137,6 +137,8 @@ struct Inner {
     contents: Mutex<HashMap<String, ContentsLink>>,
     /// finds subjects for remove background, once the ai tools have started
     finder: Mutex<Option<Arc<dyn vellum_ai::SubjectFinder>>>,
+    /// what click to select knows about the layers it looked at
+    looks: Mutex<objects::Looks>,
 }
 
 /// the smart object an "edit contents" document came from
@@ -178,6 +180,7 @@ impl ImageService {
                 untitled: Mutex::new(0),
                 contents: Mutex::default(),
                 finder: Mutex::default(),
+                looks: Mutex::default(),
             }),
         };
         let opener = service.clone();
@@ -218,6 +221,7 @@ impl ImageService {
                             .live
                             .lock()
                             .retain(|id, _| open.contains(&id.as_str()));
+                        me.inner.looks.lock().forget_closed(&open);
                     }
                 }
             });
@@ -876,6 +880,7 @@ impl ImageService {
 }
 
 pub mod cutout;
+pub mod objects;
 pub mod tools;
 pub use tools::{FontPreview, NodeCatalogue};
 

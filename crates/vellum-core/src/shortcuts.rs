@@ -289,6 +289,8 @@ const VELLUM: Table = &[
     ("image.tool.lasso_cycle", &["Shift+L"]),
     ("image.tool.wand", &["W"]),
     ("image.tool.wand_cycle", &["Shift+W"]),
+    // photoshop keeps object selection on w with the wands and leaves n free
+    ("image.tool.smart_select", &["N"]),
     ("image.tool.crop", &["C"]),
     ("image.tool.crop_cycle", &["Shift+C"]),
     ("image.tool.eyedropper", &["I"]),

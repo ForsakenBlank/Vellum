@@ -8,6 +8,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 use vellum_ai::error::AiError;
 use vellum_ai::fallback::{self, Attempt, Tiling};
+use vellum_ai::objects::{Click, Embedding};
 use vellum_ai::provider::{AiProvider, Device};
 use vellum_ai::runtime::Runtime;
 use vellum_ai::tensor::{to_interleaved, to_planar};
@@ -133,4 +134,60 @@ fn finds_the_subject_through_a_real_session() {
 
     let stopped = vellum_ai::background::find_with(&rt, &model, Device::Cpu, &draw, &|| true);
     assert_eq!(stopped.err(), Some(AiError::Cancelled));
+}
+
+/// the real segment anything model, about 155 MB. set `VELLUM_SAM2_DIR` to a folder with
+/// its four files, such as `{data}/ai/models/sam2.1-tiny`, to run this.
+#[test]
+fn picks_the_object_under_a_click() {
+    let Some(rt) = runtime() else { return };
+    let Some(dir) = std::env::var_os("VELLUM_SAM2_DIR").map(PathBuf::from) else {
+        eprintln!("VELLUM_SAM2_DIR is not set, so the real click to select test is skipped");
+        return;
+    };
+    // a red disc on the left and a blue box on the right, on grey
+    let on_disc = |x: f32, y: f32| (x - 0.3).hypot(y - 0.5) < 0.15;
+    let on_box = |x: f32, y: f32| (0.6..0.85).contains(&x) && (0.3..0.7).contains(&y);
+    let draw = |w: u32, h: u32| -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+                if on_disc(x, y) {
+                    [0.85, 0.15, 0.1]
+                } else if on_box(x, y) {
+                    [0.1, 0.2, 0.8]
+                } else {
+                    [0.7, 0.7, 0.68]
+                }
+            })
+            .collect()
+    };
+    let mut encoder = rt
+        .session(&dir.join("vision_encoder.onnx"), Device::Cpu)
+        .unwrap();
+    let stopped = Embedding::make(&mut encoder, Device::Cpu, &draw, &|| true);
+    assert_eq!(stopped.err(), Some(AiError::Cancelled));
+    let seen = Embedding::make(&mut encoder, Device::Cpu, &draw, &|| false).unwrap();
+    let mut decoder = rt
+        .session(&dir.join("prompt_encoder_mask_decoder.onnx"), Device::Cpu)
+        .unwrap();
+    let mut overlap = |at: [f32; 2], inside: &dyn Fn(f32, f32) -> bool| {
+        let m = seen
+            .pick(&mut decoder, &[Click::keep(at)])
+            .unwrap()
+            .expect("there is something here");
+        let (mut both, mut either) = (0, 0);
+        for (i, v) in m.logits.iter().enumerate() {
+            let (x, y) = (i as u32 % m.width, i as u32 / m.width);
+            let want = inside(
+                (x as f32 + 0.5) / m.width as f32,
+                (y as f32 + 0.5) / m.height as f32,
+            );
+            both += u32::from(want && *v > 0.0);
+            either += u32::from(want || *v > 0.0);
+        }
+        both as f32 / either as f32
+    };
+    let (disc, square) = (overlap([0.3, 0.5], &on_disc), overlap([0.7, 0.5], &on_box));
+    assert!(disc > 0.95 && square > 0.95, "disc {disc}, box {square}");
 }

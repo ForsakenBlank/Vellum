@@ -1135,7 +1135,7 @@ impl Edit for SelectWand {
     }
 }
 
-fn apply_mask(doc: &mut ImageDocument, mask: Option<Raster>, mode: Combine) {
+pub(crate) fn apply_mask(doc: &mut ImageDocument, mask: Option<Raster>, mode: Combine) {
     let canvas = doc.canvas();
     let next = match (mode, mask) {
         (Combine::Replace, m) => m,
@@ -1643,10 +1643,12 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<crate::cutout::StartCutout>(&mut r, "Remove background");
     add::<crate::cutout::SetCutout>(&mut r, "Remove background");
     add::<crate::cutout::CutoutStroke>(&mut r, "Remove background");
+    add::<crate::cutout::CutoutObject>(&mut r, "Remove background");
     add::<crate::cutout::ClearCutoutPaint>(&mut r, "Remove background");
     add::<SelectShape>(&mut r, "Select");
     add::<SelectWand>(&mut r, "Select");
     add::<SelectQuick>(&mut r, "Select");
+    add::<crate::objects::SelectObject>(&mut r, "Select");
     add::<SelectRange>(&mut r, "Select");
     add::<SelectOp>(&mut r, "Select");
     add::<ModifySelection>(&mut r, "Select");

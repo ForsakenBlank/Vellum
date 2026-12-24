@@ -722,6 +722,12 @@
     },
     {
       "category": "Image tools",
+      "description": "Point at an object and click to select it.",
+      "kind": "image.tool.smart_select",
+      "title": "Smart select tool"
+    },
+    {
+      "category": "Image tools",
       "description": "Click to type a line, or drag a box for a paragraph.",
       "kind": "image.tool.text",
       "title": "Type tool"
@@ -1253,6 +1259,9 @@
         "image.tool.shape_cycle": [
           "Shift+U"
         ],
+        "image.tool.smart_select": [
+          "N"
+        ],
         "image.tool.text": [
           "T"
         ],
@@ -1562,6 +1571,9 @@
         ],
         "image.tool.shape_cycle": [
           "Shift+U"
+        ],
+        "image.tool.smart_select": [
+          "N"
         ],
         "image.tool.text": [
           "T"
@@ -1873,6 +1885,9 @@
         "image.tool.shape_cycle": [
           "Shift+U"
         ],
+        "image.tool.smart_select": [
+          "N"
+        ],
         "image.tool.text": [
           "T"
         ],
@@ -2182,6 +2197,9 @@
         ],
         "image.tool.shape_cycle": [
           "Shift+U"
+        ],
+        "image.tool.smart_select": [
+          "N"
         ],
         "image.tool.text": [
           "T"
@@ -2493,6 +2511,9 @@
         ],
         "image.tool.shape_cycle": [
           "Shift+U"
+        ],
+        "image.tool.smart_select": [
+          "N"
         ],
         "image.tool.text": [
           "T"

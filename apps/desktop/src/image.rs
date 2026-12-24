@@ -16,6 +16,7 @@ use vellum_image::export::ExportOptions;
 use vellum_image::fonts::{FontFamily, GoogleFont};
 use vellum_image::outputs::{LayerExport, WebOptions, WebPreview};
 use vellum_image::paint::{BrushSettings, StrokePoint};
+use vellum_image::selection::Combine;
 use vellum_image::service::tools::ThumbnailRequest;
 use vellum_image::service::{FontPreview, NodeCatalogue};
 use vellum_image::service::{ImageService, NewImage, PreviewRequest, TransformRequest};
@@ -131,6 +132,61 @@ pub async fn image_cutout_stroke_begin(
 ) -> IpcResult<()> {
     off_main(&state, move |images| {
         images.begin_cutout_stroke(&document, layer, brush)
+    })
+    .await
+}
+
+/// gets a layer ready for clicks on objects: the job looking at it, or none when it is
+#[tauri::command]
+pub async fn image_objects_look(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+) -> IpcResult<Option<JobId>> {
+    off_main(&state, move |images| images.look_at_layer(&document, layer)).await
+}
+
+/// the outline of the object at a point, while the pointer hovers over it. none when the
+/// layer has to be looked at first.
+#[tauri::command]
+pub async fn image_object_outline(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    at: [f32; 2],
+) -> IpcResult<Option<Vec<Vec<[f32; 2]>>>> {
+    off_main(&state, move |images| {
+        images.object_outline(&document, layer, at)
+    })
+    .await
+}
+
+/// meets the selection with the object at a point
+#[tauri::command]
+pub async fn image_object_select(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    at: [f32; 2],
+    mode: Combine,
+) -> IpcResult<()> {
+    off_main(&state, move |images| {
+        images.select_object(&document, layer, at, mode)
+    })
+    .await
+}
+
+/// keeps or removes the object at a point in a cutout
+#[tauri::command]
+pub async fn image_cutout_object(
+    state: State<'_, AppState>,
+    document: String,
+    layer: LayerId,
+    at: [f32; 2],
+    keep: bool,
+) -> IpcResult<()> {
+    off_main(&state, move |images| {
+        images.cut_object(&document, layer, at, keep)
     })
     .await
 }

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ort::session::Session;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::json;
@@ -19,6 +20,7 @@ use vellum_core::notifications::{NewNotification, NotificationCenter, Notificati
 use crate::download::{self, Fetcher, HttpFetcher};
 use crate::error::AiError;
 use crate::fallback::{self, Attempt, Fallback, Tiling};
+use crate::objects;
 use crate::provider::AiProvider;
 use crate::registry::{self, MODELS, ModelSpec, Task};
 use crate::runtime::{self, Runtime, RuntimeStatus};
@@ -111,6 +113,8 @@ struct Inner {
     notifications: Option<NotificationCenter>,
     /// model id to the job downloading it
     downloads: Mutex<HashMap<&'static str, JobId>>,
+    /// answers clicks and hovers, so it stays open once one was asked for
+    decoder: Mutex<Option<Session>>,
 }
 
 impl AiService {
@@ -160,6 +164,7 @@ impl AiService {
                 provider,
                 notifications,
                 downloads: Mutex::new(HashMap::new()),
+                decoder: Mutex::new(None),
             }),
         }
     }
@@ -308,6 +313,26 @@ impl AiService {
         Ok((value, fb))
     }
 
+    /// uses the model that answers clicks, opening it the first time
+    pub(crate) fn with_decoder<T>(
+        &self,
+        work: impl FnOnce(&mut Session) -> Result<T, AiError>,
+    ) -> Result<T, AiError> {
+        let mut slot = self.inner.decoder.lock();
+        if let Some(session) = slot.as_mut() {
+            return work(session);
+        }
+        let spec = objects::model();
+        if !self.inner.store.is_installed(spec) {
+            return Err(AiError::NotInstalled {
+                name: spec.name.to_owned(),
+            });
+        }
+        let path = self.inner.store.dir(spec).join(objects::DECODER);
+        let session = self.inner.runtime.session(&path, objects::DECODER_DEVICE)?;
+        work(slot.insert(session))
+    }
+
     /// starts downloading a model, or returns the job already doing it
     pub fn download(&self, id: &str) -> Result<JobId, AiError> {
         let spec = registry::find(id).ok_or_else(|| AiError::UnknownModel(id.to_owned()))?;
@@ -384,6 +409,10 @@ impl AiService {
             let _ = self.inner.jobs.cancel(job);
             // the job stops at its next chunk; wait so its file handle is closed
             let _ = self.inner.jobs.wait(job, Duration::from_secs(10));
+        }
+        if name == objects::model().id {
+            // an open file cannot be deleted on windows
+            *self.inner.decoder.lock() = None;
         }
         let freed = self
             .inner

@@ -3,11 +3,8 @@
 //! subject. making the edge fit the full size picture is `vellum-image`'s job.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
-use ort::session::{RunOptions, Session};
-use ort::value::Tensor;
+use ort::session::Session;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_core::JobError;
@@ -18,11 +15,8 @@ use crate::fallback::{Attempt, Tiling};
 use crate::provider::Device;
 use crate::registry::{self, Task};
 use crate::service::AiService;
-use crate::tensor::to_planar;
+use crate::vision::{self, DrawAt, sigmoid};
 
-/// what the model was trained on: imagenet's average colour and spread
-const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-const STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// the input size, for a model that does not say
 const INPUT: u32 = 1024;
 
@@ -58,9 +52,6 @@ pub struct Matte {
     pub height: u32,
     pub data: Vec<f32>,
 }
-
-/// draws the picture at a given width and height: straight srgb, interleaved, 0 to 1
-pub type DrawAt<'a> = &'a (dyn Fn(u32, u32) -> Vec<f32> + Sync);
 
 /// something that can find the subject of a picture. the app uses [`AiService`]; tests
 /// use one that answers without a model.
@@ -118,23 +109,6 @@ impl SubjectFinder for AiService {
     }
 }
 
-/// the width and height a model wants, or the usual ones when it takes any size
-fn input_size(session: &Session) -> (u32, u32) {
-    let shape = session
-        .inputs()
-        .first()
-        .and_then(|i| i.dtype().tensor_shape().map(|s| s.to_vec()))
-        .unwrap_or_default();
-    let side = |at: usize| {
-        shape
-            .get(at)
-            .and_then(|&v| u32::try_from(v).ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(INPUT)
-    };
-    (side(3), side(2))
-}
-
 /// runs the model once over the whole picture. `cancelled` is asked while it runs, so a
 /// cancel stops a slow run on the processor within a moment.
 fn infer(
@@ -143,38 +117,8 @@ fn infer(
     draw: DrawAt,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Matte, AiError> {
-    let fail = |e: ort::Error| AiError::from_ort(device, &e.to_string());
-    let (w, h) = input_size(session);
-    let mut pixels = draw(w, h);
-    for p in pixels.as_chunks_mut::<3>().0 {
-        for c in 0..3 {
-            p[c] = (p[c] - MEAN[c]) / STD[c];
-        }
-    }
-    let planes = to_planar(&pixels, w as usize, h as usize, 3);
-    let input = Tensor::from_array(([1usize, 3, h as usize, w as usize], planes)).map_err(fail)?;
-    let options = RunOptions::new().map_err(fail)?;
-    let done = AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while !done.load(Ordering::Acquire) {
-                if cancelled() {
-                    let _ = options.terminate();
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        });
-        let result = session
-            .run_with_options(ort::inputs![input], &options)
-            .map_err(fail)
-            .and_then(|outputs| matte_of(&outputs));
-        done.store(true, Ordering::Release);
-        if cancelled() {
-            return Err(AiError::Cancelled);
-        }
-        result
-    })
+    let input = vision::input(session, draw, INPUT)?;
+    vision::run(session, ort::inputs![input], device, cancelled, matte_of)
 }
 
 /// the last output is the finished mask, as logits
@@ -202,10 +146,6 @@ fn matte_of(outputs: &ort::session::SessionOutputs) -> Result<Matte, AiError> {
     })
 }
 
-fn sigmoid(v: f32) -> f32 {
-    1.0 / (1.0 + (-v).exp())
-}
-
 /// runs one model file directly, for tests with a tiny stand in model
 pub fn find_with(
     runtime: &crate::Runtime,
@@ -226,11 +166,5 @@ mod tests {
     fn each_quality_names_its_own_model() {
         assert_eq!(CutoutQuality::Best.model(), "birefnet");
         assert_eq!(CutoutQuality::Fast.model(), "birefnet-lite");
-    }
-
-    #[test]
-    fn logits_become_shares() {
-        assert_eq!(sigmoid(0.0), 0.5);
-        assert!(sigmoid(12.0) > 0.999 && sigmoid(-12.0) < 0.001);
     }
 }
