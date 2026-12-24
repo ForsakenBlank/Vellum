@@ -13,7 +13,7 @@ import {
   Square,
   SquareDashedMousePointer,
   Wand2,
-  WandSparkles,
+  BrushCleaning,
   ZoomIn,
   Blend,
   Bandage,
@@ -149,7 +149,7 @@ const entries: Entry[] = [
     tool: "remove",
     command: "image.tool.remove",
     label: "Object remover: paint over something and it disappears",
-    icon: () => WandSparkles,
+    icon: () => BrushCleaning,
   },
   {
     tool: "tone",

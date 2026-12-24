@@ -29,5 +29,5 @@ export function biggerBy(width: number, height: number, by: number): Bigger {
 /** what to say about how long it takes, when that is worth saying */
 export function patience(model: UpscaleModel, onProcessor: boolean): string | null {
   if (!onProcessor || model !== "best") return null;
-  return "This computer runs AI on its processor, where Best detail takes several minutes for each megapixel. Faster takes seconds.";
+  return "This computer runs AI on its processor, where Best detail takes minutes for each megapixel and Faster takes seconds.";
 }

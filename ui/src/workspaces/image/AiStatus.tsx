@@ -12,7 +12,7 @@ export function AiStatus({ doc, fail }: { doc: string; fail: (err: unknown) => v
   return (
     <div
       role="status"
-      className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-line bg-elevated px-3 py-2 text-xs text-fg-muted shadow-lg"
+      className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-lg whitespace-nowrap border border-line bg-elevated px-3 py-2 text-xs text-fg-muted shadow-lg"
     >
       <span className="font-medium text-fg">{job.title}</span>
       <span>{job.message ?? (waiting ? "Waiting for other jobs" : "Starting")}</span>
