@@ -70,3 +70,17 @@ export async function nextSave(page: Page, path: string) {
     (window as unknown as { __fake: { nextSave: string[] } }).__fake.nextSave.push(path);
   }, path);
 }
+
+/** drops files on a quick tool's card */
+export async function openTool(page: Page, tool: string, files: string[]) {
+  const card = await centreOf(page, `[data-drop-tool="${tool}"]`);
+  await dragFiles(page, files, card.x, card.y);
+  await dropFiles(page, files, card.x, card.y);
+}
+
+/** ends the fake backend's running jobs, as if the model had answered */
+export async function finishJobs(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { __fake: { finishJobs: () => void } }).__fake.finishJobs();
+  });
+}

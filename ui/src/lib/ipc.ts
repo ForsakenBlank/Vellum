@@ -1,6 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import type { AiTarget } from "../bindings/AiTarget";
+import type { RemoveMark } from "../bindings/RemoveMark";
+import type { UpscaleModel } from "../bindings/UpscaleModel";
 import type { FaceShape } from "../bindings/FaceShape";
 import type { FontFamily } from "../bindings/FontFamily";
 import type { FontPreview } from "../bindings/FontPreview";
@@ -185,6 +187,14 @@ export const ipc = {
   /** selects the subject or the sky of the picture, as a job */
   imageSelectAi: (document: string, target: AiTarget, quality: CutoutQuality) =>
     invoke<JobId>("image_select_ai", { document, target, quality }),
+  /** removes what the marks cover, or the selection when there are none, as a job */
+  imageRemoveObject: (document: string, marks: RemoveMark[]) =>
+    invoke<JobId>("image_remove_object", { document, marks }),
+  imageRestoreFaces: (document: string) => invoke<JobId>("image_restore_faces", { document }),
+  imageReduceNoise: (document: string) => invoke<JobId>("image_reduce_noise", { document }),
+  /** makes the picture two or four times bigger, as a job */
+  imageUpscale: (document: string, by: number, model: UpscaleModel) =>
+    invoke<JobId>("image_upscale", { document, by, model }),
   /** the layers behind a batch result, opened to fix its mask */
   imageBatchFix: (job: number, window: string) =>
     invoke<DocumentInfo>("image_batch_fix", { job, window }),

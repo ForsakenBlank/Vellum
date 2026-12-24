@@ -19,6 +19,7 @@ export type ToolId =
   | "lasso"
   | "wand"
   | "smart"
+  | "remove"
   | "eyedropper"
   | "brush"
   | "eraser"
@@ -113,8 +114,11 @@ export interface ToolState {
   blurKind: BlurKind;
   brush: BrushSettings;
   eraser: BrushSettings;
-  /** shared by clone stamp, the healing brushes, dodge, burn, sponge, blur, sharpen and smudge */
+  /** shared by clone stamp, the healing brushes, dodge, burn, sponge, blur, sharpen, smudge
+   * and the object remover */
   retouchBrush: BrushSettings;
+  /** the object remover starts after each stroke, instead of waiting for the button */
+  removeAtOnce: boolean;
   /** clone and healing keep the same offset between strokes, like photoshop's aligned */
   aligned: boolean;
   /** draw the source footprint and a line to it while cloning and healing */
@@ -217,6 +221,7 @@ export const defaultTools: ToolState = {
   brush: defaultBrush,
   eraser: { ...defaultBrush, tool: "eraser", hardness: 0.5, size: 40 },
   retouchBrush: defaultRetouchBrush,
+  removeAtOnce: true,
   aligned: true,
   cloneOverlay: true,
   patchMode: "source",
@@ -290,13 +295,11 @@ function load(): ToolState {
   return defaultTools;
 }
 
+const RETOUCH_BRUSH: readonly ToolId[] = ["clone", "heal", "tone", "blur", "remove"];
+
 /** the brush settings the size and hardness shortcuts change for this tool */
 export function brushOf(s: ToolState): BrushSettings {
-  return s.tool === "eraser"
-    ? s.eraser
-    : s.tool === "clone" || s.tool === "heal" || s.tool === "tone" || s.tool === "blur"
-      ? s.retouchBrush
-      : s.brush;
+  return s.tool === "eraser" ? s.eraser : RETOUCH_BRUSH.includes(s.tool) ? s.retouchBrush : s.brush;
 }
 
 interface Store extends ToolState {

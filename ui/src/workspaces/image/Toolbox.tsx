@@ -13,6 +13,7 @@ import {
   Square,
   SquareDashedMousePointer,
   Wand2,
+  WandSparkles,
   ZoomIn,
   Blend,
   Bandage,
@@ -143,6 +144,12 @@ const entries: Entry[] = [
     label:
       "Healing tools: spot healing, healing brush, patch, content-aware move and red eye. Shift J switches",
     icon: (t) => HEAL_ICONS[t.healKind],
+  },
+  {
+    tool: "remove",
+    command: "image.tool.remove",
+    label: "Object remover: paint over something and it disappears",
+    icon: () => WandSparkles,
   },
   {
     tool: "tone",

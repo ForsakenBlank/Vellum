@@ -5,6 +5,7 @@ import type { ViewportContext, ViewportTool } from "../../components/viewport/to
 import { ipc } from "../../lib/ipc";
 import { artboardTool } from "./artboard/artboardTool";
 import { smartSelectTool } from "./objects/smartTool";
+import { removeTool } from "./repair/removeTool";
 import { retouchTool } from "./retouch/retouchTools";
 import { editTextAt, typeTool } from "./text/typeTool";
 import { penTool } from "./vector/penTool";
@@ -637,25 +638,27 @@ export function makeTool(env: ToolEnv, ants: readonly (readonly Pt[])[]): Viewpo
             ? wandTool(env)
             : t.tool === "smart"
               ? smartSelectTool(env)
-              : t.tool === "move"
-                ? moveTool(env)
-                : t.tool === "gradient"
-                  ? gradientTool(env)
-                  : t.tool === "eyedropper"
-                    ? eyedropperTool(env)
-                    : t.tool === "zoom"
-                      ? zoomTool(env)
-                      : t.tool === "text"
-                        ? typeTool(env)
-                        : t.tool === "shape"
-                          ? shapeTool(env)
-                          : t.tool === "pen"
-                            ? penTool(env)
-                            : t.tool === "pathSelect"
-                              ? selectTool(env)
-                              : t.tool === "artboard"
-                                ? artboardTool(env)
-                                : { cursor: "grab" });
+              : t.tool === "remove"
+                ? removeTool(env)
+                : t.tool === "move"
+                  ? moveTool(env)
+                  : t.tool === "gradient"
+                    ? gradientTool(env)
+                    : t.tool === "eyedropper"
+                      ? eyedropperTool(env)
+                      : t.tool === "zoom"
+                        ? zoomTool(env)
+                        : t.tool === "text"
+                          ? typeTool(env)
+                          : t.tool === "shape"
+                            ? shapeTool(env)
+                            : t.tool === "pen"
+                              ? penTool(env)
+                              : t.tool === "pathSelect"
+                                ? selectTool(env)
+                                : t.tool === "artboard"
+                                  ? artboardTool(env)
+                                  : { cursor: "grab" });
   const own = tool.draw;
   const ownDouble = tool.doubleClick;
   return {

@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Film,
+  ImageUpscale,
   ImagePlay,
   Minimize2,
   MonitorDot,
@@ -15,11 +16,12 @@ export type QuickToolId =
   | "video_to_gif"
   | "gif_tools"
   | "remove_background"
+  | "upscale"
   | "convert"
   | "screen_record";
 
-/** the quick tool cards on the home screen. remove background arrives in phase 7 and screen
- * recording in phase 14. */
+/** the quick tool cards on the home screen. screen recording arrives
+ * in phase 14. */
 export interface QuickTool {
   id: QuickToolId;
   /** the app command that opens it */
@@ -79,6 +81,17 @@ export const quickTools: QuickTool[] = [
     accepts: ["image", "raw"],
     verb: (what) => `Remove the background from ${what}`,
     needs: "Remove background needs a photo",
+    phase: 7,
+  },
+  {
+    id: "upscale",
+    command: "tool.upscale",
+    title: "Upscale",
+    blurb: "Make a photo two or four times bigger, with real detail.",
+    icon: ImageUpscale,
+    accepts: ["image", "raw"],
+    verb: (what) => `Upscale ${what}`,
+    needs: "Upscale needs a photo",
     phase: 7,
   },
   {

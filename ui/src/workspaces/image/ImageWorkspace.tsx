@@ -15,13 +15,15 @@ import { ipc } from "../../lib/ipc";
 import { levelForZoom } from "../../lib/viewport/camera";
 import { registerUiHandlers, runCommand } from "../../state/commands";
 import { useDocuments } from "../../state/documents";
+import { useJobs } from "../../state/jobs";
 import { useUi } from "../../state/ui";
 import { AdjustmentsPanel } from "./adjust/AdjustmentsPanel";
 import { CameraRawDialog } from "./adjust/CameraRawDialog";
 import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { CutoutPanel } from "./cutout/CutoutPanel";
-import { AiSelectStatus } from "./AiSelectStatus";
+import { runningAi } from "./aiJobs";
+import { AiStatus } from "./AiStatus";
 import { CutoutHints } from "./cutout/CutoutHints";
 import { canCutOut } from "./cutout/cutoutModel";
 import { useCutout } from "./cutout/cutoutStore";
@@ -49,6 +51,8 @@ import { LayersPanel, type SmartActions, type StyleActions } from "./LayersPanel
 import { Navigator } from "./Navigator";
 import { OptionsBar } from "./OptionsBar";
 import { HEAL_KINDS, TONE_KINDS } from "./retouch/retouchModel";
+import { removeObject, useRemover } from "./repair/remover";
+import { UpscaleDialog } from "./repair/UpscaleDialog";
 import { useAids, useSessions } from "./session";
 import { ChannelsPanel, ColorPanel } from "./SidePanels";
 import { ExportArtboardsDialog, ExportLayersDialog } from "./output/OutputDialogs";
@@ -80,7 +84,8 @@ import {
 } from "./transformTool";
 
 type Pt = [number, number];
-type Dialogs = "canvas" | "image" | "export" | "web" | "layers" | "artboards" | "grid" | null;
+type Dialogs =
+  "canvas" | "image" | "upscale" | "export" | "web" | "layers" | "artboards" | "grid" | null;
 
 /** true if any text layer could not find its font when it was last drawn */
 function anyMissingFont(layers: ImageState["layers"]): boolean {
@@ -252,6 +257,12 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     };
   }, [styleOpen, view]);
 
+  // the object remover's marks go when its job ends, also when that changed nothing
+  const aiJob = useJobs((s) => runningAi(s.jobs, id)?.id);
+  useEffect(() => {
+    view?.redraw();
+  }, [aiJob, view]);
+
   // the crop box follows the canvas, and leaves with the crop tool
   const cropKind = tools.cropKind;
   const width = state?.width;
@@ -413,6 +424,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       "image.tool.smart_select": () => {
         set({ tool: "smart" });
       },
+      "image.tool.remove": () => {
+        set({ tool: "remove" });
+      },
       "image.tool.wand_cycle": () => {
         set({ tool: "wand", wand: cycle(["wand", "quick"] as const, t().wand) });
       },
@@ -566,6 +580,24 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       "image.image_size": () => {
         setDialog("image");
+      },
+      "image.upscale": () => {
+        setDialog("upscale");
+      },
+      "image.remove_object": () => {
+        const waiting = useRemover.getState().marks[id] ?? [];
+        if (waiting.length > 0 || stateRef.current?.selection) {
+          void removeObject(id, fail);
+          return;
+        }
+        set({ tool: "remove" });
+        info("Paint over what should go", "Or select it first, then use Remove object.");
+      },
+      "image.restore_faces": () => {
+        ipc.imageRestoreFaces(id).catch(fail);
+      },
+      "image.reduce_noise": () => {
+        ipc.imageReduceNoise(id).catch(fail);
       },
       "image.crop_to_selection": () => {
         const b = stateRef.current?.selectionBounds;
@@ -1103,7 +1135,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         </div>
         <div className="relative flex min-w-0 flex-1 flex-col p-2">
           <TextInput doc={id} fail={fail} />
-          <AiSelectStatus doc={id} fail={fail} />
+          <AiStatus doc={id} fail={fail} />
           <GpuViewport
             document={id}
             title={doc.title}
@@ -1369,6 +1401,13 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         doc={id}
         state={state}
         open={dialog === "image"}
+        onClose={closeDialog}
+        fail={fail}
+      />
+      <UpscaleDialog
+        doc={id}
+        state={state}
+        open={dialog === "upscale"}
         onClose={closeDialog}
         fail={fail}
       />

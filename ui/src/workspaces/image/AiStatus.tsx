@@ -2,11 +2,11 @@ import { Button } from "../../components/Button";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ipc } from "../../lib/ipc";
 import { useJobs } from "../../state/jobs";
-import { runningSelect } from "./aiSelect";
+import { runningAi } from "./aiJobs";
 
-/** what select subject or select sky is up to, floating over the canvas while it works */
-export function AiSelectStatus({ doc, fail }: { doc: string; fail: (err: unknown) => void }) {
-  const job = useJobs((s) => runningSelect(s.jobs, doc));
+/** what an ai tool is up to, floating over the canvas while it works */
+export function AiStatus({ doc, fail }: { doc: string; fail: (err: unknown) => void }) {
+  const job = useJobs((s) => runningAi(s.jobs, doc));
   if (!job) return null;
   const waiting = job.state === "queued" || job.state === "waitingToRetry";
   return (
@@ -21,7 +21,7 @@ export function AiSelectStatus({ doc, fail }: { doc: string; fail: (err: unknown
       </span>
       <Button
         size="sm"
-        tooltip="Stop, and leave the selection as it was"
+        tooltip="Stop, and leave the picture as it was"
         disabled={job.state === "cancelling"}
         onClick={() => {
           ipc.cancelJob(job.id).catch(fail);

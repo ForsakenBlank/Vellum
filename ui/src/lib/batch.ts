@@ -50,3 +50,7 @@ export function batchSummary(p: BatchProgress): string | null {
 export function batchRunLabel(files: number): string {
   return files === 1 ? "Remove 1 background" : `Remove ${String(files)} backgrounds`;
 }
+
+export function upscaleRunLabel(files: number): string {
+  return files === 1 ? "Upscale 1 photo" : `Upscale ${String(files)} photos`;
+}

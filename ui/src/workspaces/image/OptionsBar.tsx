@@ -6,6 +6,7 @@ import type { GradientKind } from "../../bindings/GradientKind";
 import { ArtboardOptions } from "./artboard/ArtboardOptions";
 import { SmartOptions } from "./objects/SmartOptions";
 import { Check, Num, Pick } from "./optionControls";
+import { RemoveOptions } from "./repair/RemoveOptions";
 import { RetouchOptions } from "./retouch/RetouchOptions";
 import { useSessions } from "./session";
 import { type ToolState, useImageTools } from "./store";
@@ -71,6 +72,9 @@ export function OptionsBar({
     case "tone":
     case "blur":
       body = <RetouchOptions doc={doc} />;
+      break;
+    case "remove":
+      body = <RemoveOptions doc={doc} selected={state.selection !== null} fail={fail} />;
       break;
     case "brush":
     case "eraser":

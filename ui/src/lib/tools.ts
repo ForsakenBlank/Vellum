@@ -3,6 +3,7 @@
 
 import batchDefaults from "../bindings/batchDefaults.json";
 import type { BatchCutoutOptions } from "../bindings/BatchCutoutOptions";
+import type { BatchUpscaleOptions } from "../bindings/BatchUpscaleOptions";
 import type { ConvertOptions } from "../bindings/ConvertOptions";
 import type { ConvertTarget } from "../bindings/ConvertTarget";
 import type { EditedFrame } from "../bindings/EditedFrame";
@@ -18,6 +19,7 @@ import type { SizeUnit } from "../bindings/SizeUnit";
 import type { TargetSize } from "../bindings/TargetSize";
 import type { ToolResult } from "../bindings/ToolResult";
 import defaults from "../bindings/toolDefaults.json";
+import upscaleDefaults from "../bindings/upscaleDefaults.json";
 
 /** the options each quick tool keeps in its document */
 export interface ToolOptions {
@@ -26,6 +28,7 @@ export interface ToolOptions {
   gif_tools: GifToolOptions;
   convert: ConvertOptions;
   remove_background: BatchCutoutOptions;
+  upscale: BatchUpscaleOptions;
 }
 
 export type RunnableTool = keyof ToolOptions;
@@ -36,6 +39,7 @@ const runnable: RunnableTool[] = [
   "gif_tools",
   "convert",
   "remove_background",
+  "upscale",
 ];
 
 /** quick tools that work today, the rest arrive in later phases */
@@ -44,10 +48,11 @@ export function isRunnable(tool: string | null): tool is RunnableTool {
 }
 
 /** written by rust tests from the real defaults, see crates/vellum-export/src/service.rs
- * and crates/vellum-image/src/service/batch.rs */
+ * and crates/vellum-image/src/service/batch.rs and upscale.rs */
 export const toolDefaults = {
   ...defaults,
   remove_background: batchDefaults,
+  upscale: upscaleDefaults,
 } as unknown as ToolOptions & {
   convertTargets: Record<string, ConvertTarget[]>;
   minSafeDelayMs: number;

@@ -1,18 +1,4 @@
-import type { Page } from "@playwright/test";
-
-import { centreOf, dragFiles, dropFiles, expect, mod, test } from "./support";
-
-async function openTool(page: Page, tool: string, files: string[]) {
-  const card = await centreOf(page, `[data-drop-tool="${tool}"]`);
-  await dragFiles(page, files, card.x, card.y);
-  await dropFiles(page, files, card.x, card.y);
-}
-
-async function finishJobs(page: Page) {
-  await page.evaluate(() => {
-    (window as unknown as { __fake: { finishJobs: () => void } }).__fake.finishJobs();
-  });
-}
+import { centreOf, dragFiles, dropFiles, expect, finishJobs, mod, openTool, test } from "./support";
 
 test.describe("export to size", () => {
   test("plans, runs and hands back a file to paste", async ({ page }) => {

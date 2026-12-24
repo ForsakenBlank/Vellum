@@ -70,6 +70,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     "gif_tools",
     "convert",
     "remove_background",
+    "upscale",
   ]);
   const rustCommands = new Set([
     "edit.undo",
@@ -201,6 +202,15 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
           changes: [],
           notes: [],
           editable: `/data/batch/${stem}.vellum`,
+        };
+      case "upscale":
+        return {
+          path: `${dir}${stem} (2x).${ext}`,
+          bytes: 5_200_000,
+          sourceBytes: 2_000_000,
+          targetBytes: null,
+          changes: ["8000 by 6000 pixels"],
+          notes: [],
         };
       default:
         return {
@@ -865,6 +875,44 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     artboard: null,
     ...extra,
   });
+  /** a job the test finishes, after which `change` lands on the picture as one step */
+  const aiJob = (
+    args: Json,
+    title: string,
+    change: (image: { layers: Json[]; nextId: number; width: number; height: number }) => void,
+  ) => {
+    const doc = findDoc(args.document);
+    const id = nextJob++;
+    const job: Json = {
+      id,
+      title,
+      resource: "cpu",
+      priority: "normal",
+      state: "running",
+      progress: 0.25,
+      message: "Part 3 of 12",
+      etaSecs: null,
+      elapsedSecs: 1,
+      attempt: 0,
+      maxRetries: 0,
+      background: false,
+      owner: doc.id,
+      subject: null,
+      error: null,
+      result: null,
+      revision: 0,
+    };
+    jobUpdate(job);
+    fake.pendingJobs.push(() => {
+      if (jobs.get(id)?.state !== "running") return;
+      const image = structuredClone(doc.image) as Parameters<typeof change>[0];
+      change(image);
+      imageStep(doc, title, "image.repair.add", image);
+      redraw(doc.id);
+      jobUpdate({ ...job, state: "completed", progress: 1, message: null });
+    });
+    return id;
+  };
   const imageStep = (doc: Doc, name: string, kind: string, state: Json, slider = false) => {
     const now = current(doc);
     const merge =
@@ -1239,6 +1287,26 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       });
       return id;
     },
+    // the photo repair tools: a job the test finishes, then a new layer or a bigger picture
+    image_remove_object: (args) => {
+      fake.removed.push(args.marks as Json[]);
+      return aiJob(args, "Remove object", (image) => {
+        image.layers.push(imageLayer(image.nextId++, "Removed object 1"));
+      });
+    },
+    image_restore_faces: (args) =>
+      aiJob(args, "Restore faces", (image) => {
+        image.layers.push(imageLayer(image.nextId++, "Restored faces 1"));
+      }),
+    image_reduce_noise: (args) =>
+      aiJob(args, "Reduce noise", (image) => {
+        image.layers.push(imageLayer(image.nextId++, "Reduced noise 1"));
+      }),
+    image_upscale: (args) =>
+      aiJob(args, "Upscale", (image) => {
+        image.width *= args.by as number;
+        image.height *= args.by as number;
+      }),
     image_object_select: (args) => {
       const doc = findDoc(args.document);
       const [x, y] = args.at as [number, number];
@@ -2098,6 +2166,8 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     hovers: [] as [number, number][],
     /** the objects clicked, with how smart select or the cutout was to use them */
     objectClicks: [] as Record<string, unknown>[],
+    /** the marks of each remove object call */
+    removed: [] as Record<string, unknown>[][],
     /** makes looking at a layer fail, as without onnx runtime */
     noAi: false,
     /** the saves and exports the window started: photoshop, layers, artboards, web */

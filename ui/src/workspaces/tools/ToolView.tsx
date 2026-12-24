@@ -12,6 +12,7 @@ import { ExportToSize } from "./ExportToSize";
 import { GifMaker } from "./GifMaker";
 import { GifTools } from "./GifTools";
 import { RemoveBackground } from "./RemoveBackground";
+import { Upscale } from "./Upscale";
 
 const views: Record<RunnableTool, (props: { doc: DocumentInfo }) => React.JSX.Element> = {
   export_to_size: ExportToSize,
@@ -19,6 +20,7 @@ const views: Record<RunnableTool, (props: { doc: DocumentInfo }) => React.JSX.El
   gif_tools: GifTools,
   convert: Convert,
   remove_background: RemoveBackground,
+  upscale: Upscale,
 };
 
 /** a quick tool session: its header, then the tool itself */
