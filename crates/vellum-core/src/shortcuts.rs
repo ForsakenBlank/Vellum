@@ -291,6 +291,8 @@ const VELLUM: Table = &[
     ("image.tool.wand_cycle", &["Shift+W"]),
     // photoshop keeps object selection on w with the wands and leaves n free
     ("image.tool.smart_select", &["N"]),
+    // free in photoshop's defaults, and next to j where the healing tools are
+    ("image.tool.remove", &["K"]),
     ("image.tool.crop", &["C"]),
     ("image.tool.crop_cycle", &["Shift+C"]),
     ("image.tool.eyedropper", &["I"]),

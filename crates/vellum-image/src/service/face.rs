@@ -25,56 +25,17 @@ pub(super) struct FoundFaces {
     faces: Arc<Vec<Face>>,
 }
 
-/// part of a picture, `area` in its own pixels from its top left, at `w` by `h`. each
-/// pixel averages the ones it covers, and see through parts look white.
-fn draw_area(pic: &ColorBuf, area: [f32; 4], w: u32, h: u32) -> Vec<f32> {
-    let [left, top, width, height] = area;
-    let (kx, ky) = (width / w as f32, height / h as f32);
-    let (nx, ny) = (
-        (kx.ceil() as u32).clamp(1, 8),
-        (ky.ceil() as u32).clamp(1, 8),
-    );
-    let pixel = |x: i32, y: i32| -> [f32; 3] {
+/// part of a picture, `area` in its own pixels from its top left, at `w` by `h`. see
+/// through parts look white, and so does anything past the edge.
+pub(super) fn draw_area(pic: &ColorBuf, area: [f32; 4], w: u32, h: u32) -> Vec<f32> {
+    cutout::draw_part(area, w, h, |x, y| -> [f32; 3] {
         let (x, y) = (pic.rect.x + x, pic.rect.y + y);
         if !pic.rect.contains(x, y) {
             return [1.0; 3];
         }
         let c = pic.get(x, y);
         [0, 1, 2].map(|k| c[k] * c[3] + 1.0 - c[3])
-    };
-    // between the four nearest pixels
-    let at = |x: f32, y: f32| -> [f32; 3] {
-        let (x, y) = (x - 0.5, y - 0.5);
-        let (x0, y0) = (x.floor(), y.floor());
-        let (fx, fy) = (x - x0, y - y0);
-        let (x0, y0) = (x0 as i32, y0 as i32);
-        let (a, b) = (pixel(x0, y0), pixel(x0 + 1, y0));
-        let (c, d) = (pixel(x0, y0 + 1), pixel(x0 + 1, y0 + 1));
-        [0, 1, 2].map(|k| {
-            let top = a[k] + (b[k] - a[k]) * fx;
-            let bottom = c[k] + (d[k] - c[k]) * fx;
-            top + (bottom - top) * fy
-        })
-    };
-    let mut out = Vec::with_capacity((w * h * 3) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0.0; 3];
-            for j in 0..ny {
-                for i in 0..nx {
-                    let c = at(
-                        left + (x as f32 + (i as f32 + 0.5) / nx as f32) * kx,
-                        top + (y as f32 + (j as f32 + 0.5) / ny as f32) * ky,
-                    );
-                    for k in 0..3 {
-                        sum[k] += c[k];
-                    }
-                }
-            }
-            out.extend(sum.map(|v| v / (nx * ny) as f32));
-        }
-    }
-    out
+    })
 }
 
 impl ImageService {

@@ -378,7 +378,7 @@ pub fn forget_picture() {
 }
 
 /// 32 bit documents hold linear light; models and eyes want it encoded
-fn to_view(v: f32, depth: Depth) -> f32 {
+pub(crate) fn to_view(v: f32, depth: Depth) -> f32 {
     if depth != Depth::F32 {
         return v;
     }
@@ -389,7 +389,7 @@ fn to_view(v: f32, depth: Depth) -> f32 {
     }
 }
 
-fn from_view(v: f32, depth: Depth) -> f32 {
+pub(crate) fn from_view(v: f32, depth: Depth) -> f32 {
     if depth != Depth::F32 {
         return v;
     }
@@ -544,6 +544,66 @@ fn samples(n: u32, of: u32) -> Vec<(i32, Vec<f32>)> {
             (a as i32, vec![1.0 / count as f32; count])
         })
         .collect()
+}
+
+/// part of a picture, `area` as x, y, width and height, drawn at `w` by `h`: each pixel
+/// averages the ones it covers, or blends its neighbours when there are fewer. `pixel`
+/// says what is where, also past the picture's edges.
+pub(crate) fn draw_part<const N: usize>(
+    area: [f32; 4],
+    w: u32,
+    h: u32,
+    pixel: impl Fn(i32, i32) -> [f32; N] + Sync,
+) -> Vec<f32> {
+    let [left, top, width, height] = area;
+    let (kx, ky) = (width / w as f32, height / h as f32);
+    let (nx, ny) = (
+        (kx.ceil() as u32).clamp(1, 16),
+        (ky.ceil() as u32).clamp(1, 16),
+    );
+    let mut out = vec![0.0; (w * h) as usize * N];
+    out.par_chunks_mut(w as usize * N)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, px) in row.as_chunks_mut::<N>().0.iter_mut().enumerate() {
+                for j in 0..ny {
+                    for i in 0..nx {
+                        let c = between(
+                            left + (x as f32 + (i as f32 + 0.5) / nx as f32) * kx,
+                            top + (y as f32 + (j as f32 + 0.5) / ny as f32) * ky,
+                            &pixel,
+                        );
+                        for k in 0..N {
+                            px[k] += c[k];
+                        }
+                    }
+                }
+                px.iter_mut().for_each(|v| *v /= (nx * ny) as f32);
+            }
+        });
+    out
+}
+
+/// the value at a point, blended from the four pixels around it
+pub(crate) fn between<const N: usize>(
+    x: f32,
+    y: f32,
+    pixel: impl Fn(i32, i32) -> [f32; N],
+) -> [f32; N] {
+    let (x, y) = (x - 0.5, y - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (x0, y0) = (x0 as i32, y0 as i32);
+    if fx == 0.0 && fy == 0.0 {
+        return pixel(x0, y0);
+    }
+    let (a, b) = (pixel(x0, y0), pixel(x0 + 1, y0));
+    let (c, d) = (pixel(x0, y0 + 1), pixel(x0 + 1, y0 + 1));
+    std::array::from_fn(|k| {
+        let top = a[k] + (b[k] - a[k]) * fx;
+        let bottom = c[k] + (d[k] - c[k]) * fx;
+        top + (bottom - top) * fy
+    })
 }
 
 /// what the model found, before the layer has it

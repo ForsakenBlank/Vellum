@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_ai::{AiError, Matte, ObjectPicker};
 use vellum_core::jobs::{JobContext, JobError};
+use vellum_gpu::IRect;
 
 use crate::commands::{self, Edit};
 use crate::cutout::{self, content_stamp};
 use crate::document::ImageDocument;
 use crate::matte::{self, Refine};
+use crate::raster::Depth;
 use crate::selection::{ColorBuf, Combine, GrayBuf};
 use crate::sky::{self, Grid};
 
@@ -65,7 +67,11 @@ pub fn look_stamp(doc: &ImageDocument) -> u64 {
 
 /// the whole canvas as it shows, in screen values
 pub fn composite(doc: &ImageDocument) -> Result<ColorBuf, String> {
-    let rect = doc.canvas();
+    seen_in(doc, doc.canvas())
+}
+
+/// part of the canvas as it shows, in screen values
+pub fn seen_in(doc: &ImageDocument, rect: IRect) -> Result<ColorBuf, String> {
     if !cutout::fits_in_memory(rect) {
         return Err("This picture is too big for that. Make the image smaller first.".into());
     }
@@ -73,10 +79,10 @@ pub fn composite(doc: &ImageDocument) -> Result<ColorBuf, String> {
     let mut whole = doc.clone();
     whole.quick_mask = false;
     let mut buf = crate::flatten::colors(&whole, rect)?;
-    if doc.depth == crate::raster::Depth::F32 {
+    if doc.depth == Depth::F32 {
         for p in &mut buf.data {
             for v in &mut p[..3] {
-                let e = vellum_gpu::Transfer::Srgb.encode(f32::from(*v) / 65535.0);
+                let e = cutout::to_view(f32::from(*v) / 65535.0, Depth::F32);
                 *v = (e.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
             }
         }

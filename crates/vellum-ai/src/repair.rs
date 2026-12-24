@@ -349,10 +349,22 @@ pub fn enlarge_with(
     enlarge_all(&mut session, device, tile, &mut picture, go, cancelled)
 }
 
-impl HoleFiller for Kept<'_> {
+/// the object remover's model, which goes back to rest when the job is done with it
+struct Filler<'a>(Kept<'a>);
+
+impl Drop for Filler<'_> {
+    fn drop(&mut self) {
+        if let Some(open) = self.0.open.take() {
+            self.0.ai.rest_filler(open);
+        }
+    }
+}
+
+impl HoleFiller for Filler<'_> {
     fn fill(&mut self, picture: &[f32], hole: &[f32]) -> Result<Vec<f32>, JobError> {
-        let ctx = self.ctx;
-        self.run(|session, device| fill(session, device, picture, hole, &|| ctx.is_cancelled()))
+        let ctx = self.0.ctx;
+        self.0
+            .run(|session, device| fill(session, device, picture, hole, &|| ctx.is_cancelled()))
     }
 }
 
@@ -368,8 +380,9 @@ impl PhotoRepair for AiService {
         &'a self,
         ctx: &'a JobContext,
     ) -> Result<Box<dyn HoleFiller + 'a>, JobError> {
-        let kept = Kept::new(self, ctx, "Remove object", Task::RemoveObject)?;
-        Ok(Box::new(kept))
+        let mut kept = Kept::new(self, ctx, "Remove object", Task::RemoveObject)?;
+        kept.open = self.take_filler();
+        Ok(Box::new(Filler(kept)))
     }
 
     fn face_restorer<'a>(

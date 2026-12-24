@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use tauri::State;
-use vellum_ai::CutoutQuality;
+use vellum_ai::{CutoutQuality, UpscaleModel};
 use vellum_core::command::CommandRecord;
 use vellum_core::documents::DocumentInfo;
 use vellum_core::jobs::JobId;
@@ -18,6 +18,8 @@ use vellum_image::face::FaceShape;
 use vellum_image::fonts::{FontFamily, GoogleFont};
 use vellum_image::outputs::{LayerExport, WebOptions, WebPreview};
 use vellum_image::paint::{BrushSettings, StrokePoint};
+use vellum_image::removal::RemoveMark;
+use vellum_image::repair::Repair;
 use vellum_image::selection::Combine;
 use vellum_image::service::tools::ThumbnailRequest;
 use vellum_image::service::{FontPreview, NodeCatalogue};
@@ -122,6 +124,48 @@ pub async fn image_select_ai(
         images.select_ai(&document, target, quality)
     })
     .await
+}
+
+/// removes what the marks (or the selection) cover, onto a new layer, as a job
+#[tauri::command]
+pub async fn image_remove_object(
+    state: State<'_, AppState>,
+    document: String,
+    marks: Vec<RemoveMark>,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.repair(&document, Repair::RemoveObject { marks })
+    })
+    .await
+}
+
+/// redraws blurry faces on a new layer, as a job
+#[tauri::command]
+pub async fn image_restore_faces(state: State<'_, AppState>, document: String) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.repair(&document, Repair::RestoreFaces)
+    })
+    .await
+}
+
+/// cleans up noise on a new layer, as a job
+#[tauri::command]
+pub async fn image_reduce_noise(state: State<'_, AppState>, document: String) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.repair(&document, Repair::ReduceNoise)
+    })
+    .await
+}
+
+/// makes the whole picture two or four times bigger, as a job
+#[tauri::command]
+pub async fn image_upscale(
+    state: State<'_, AppState>,
+    document: String,
+    by: u32,
+    model: UpscaleModel,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| images.upscale(&document, by, model)).await
 }
 
 /// opens the layers behind a batch result, to fix its mask

@@ -15,6 +15,7 @@ use vellum_export::convert::ConvertTarget;
 use vellum_export::service::{AnimEstimate, GifFramesView, QuickTools, SizePlan};
 use vellum_export::size::SizeOptions;
 use vellum_image::service::batch::REMOVE_BACKGROUND_TOOL;
+use vellum_image::service::upscale::UPSCALE_TOOL;
 
 use crate::ipc::IpcError;
 use crate::state::{AppState, allow_asset};
@@ -35,23 +36,28 @@ async fn off_main<T: Send + 'static>(
 /// starts the session's tool on its files, one job per file
 #[tauri::command]
 pub fn run_quick_tool(state: State<'_, AppState>, document: String) -> IpcResult<Vec<JobId>> {
-    // batch remove background needs the image engine, which the quick tools crate is below
+    // the batches that run ai models need the image engine, which the quick tools crate is
+    // below
     let tool = state
         .services
         .documents
         .info(&document)
         .map_err(|err| IpcError::Invalid(err.to_string()))?
         .tool;
-    if tool.as_deref() == Some(REMOVE_BACKGROUND_TOOL) {
-        return state
+    match tool.as_deref() {
+        Some(REMOVE_BACKGROUND_TOOL) => state
             .images
             .run_batch_cutout(&document)
-            .map_err(IpcError::Invalid);
+            .map_err(IpcError::Invalid),
+        Some(UPSCALE_TOOL) => state
+            .images
+            .run_batch_upscale(&document)
+            .map_err(IpcError::Invalid),
+        _ => state
+            .tools
+            .run(&document)
+            .map_err(|err| IpcError::Invalid(err.to_string())),
     }
-    state
-        .tools
-        .run(&document)
-        .map_err(|err| IpcError::Invalid(err.to_string()))
 }
 
 #[tauri::command]

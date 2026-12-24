@@ -144,6 +144,8 @@ struct Inner {
     /// finds faces for face aware liquify, and the ones it found last
     face_finder: Mutex<Option<Arc<dyn vellum_ai::FaceFinder>>>,
     faces: Mutex<Option<face::FoundFaces>>,
+    /// removes objects, upscales, restores faces and reduces noise
+    repair: Mutex<Option<Arc<dyn vellum_ai::PhotoRepair>>>,
     /// open fixes of batch results, by their id: where saving them writes the result
     fixes: Mutex<HashMap<String, batch::FixLink>>,
 }
@@ -190,6 +192,7 @@ impl ImageService {
                 looks: Mutex::default(),
                 face_finder: Mutex::default(),
                 faces: Mutex::default(),
+                repair: Mutex::default(),
                 fixes: Mutex::default(),
             }),
         };
@@ -903,8 +906,10 @@ pub mod batch;
 pub mod cutout;
 pub mod face;
 pub mod objects;
+pub mod repair;
 pub mod select;
 pub mod tools;
+pub mod upscale;
 pub use tools::{FontPreview, NodeCatalogue};
 
 impl ImageDocument {

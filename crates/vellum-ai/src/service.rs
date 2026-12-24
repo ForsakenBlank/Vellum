@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ort::session::Session;
 use parking_lot::Mutex;
@@ -21,7 +21,7 @@ use crate::download::{self, Fetcher, HttpFetcher};
 use crate::error::AiError;
 use crate::fallback::{self, Attempt, Fallback, Tiling};
 use crate::objects;
-use crate::provider::AiProvider;
+use crate::provider::{AiProvider, Device};
 use crate::registry::{self, MODELS, ModelSpec, Task};
 use crate::runtime::{self, Runtime, RuntimeStatus};
 use crate::store::ModelStore;
@@ -115,6 +115,22 @@ struct Inner {
     downloads: Mutex<HashMap<&'static str, JobId>>,
     /// answers clicks and hovers, so it stays open once one was asked for
     decoder: Mutex<Option<Session>>,
+    /// the object remover's model between two strokes
+    filler: Mutex<Resting>,
+}
+
+/// opening the object remover's model takes longer than filling a hole with it, so it stays
+/// open this long in case there is another
+const REST: Duration = Duration::from_secs(180);
+
+/// a session nobody is using right now
+#[derive(Default)]
+struct Resting {
+    session: Option<(Device, Session)>,
+    /// when it was put here
+    since: Option<Instant>,
+    /// a thread is waiting to close it
+    watched: bool,
 }
 
 impl AiService {
@@ -165,6 +181,7 @@ impl AiService {
                 notifications,
                 downloads: Mutex::new(HashMap::new()),
                 decoder: Mutex::new(None),
+                filler: Mutex::default(),
             }),
         }
     }
@@ -333,6 +350,46 @@ impl AiService {
         work(slot.insert(session))
     }
 
+    /// the object remover's model if it is still open on the device models run on now
+    pub(crate) fn take_filler(&self) -> Option<(Device, Session)> {
+        let device = self.runtime().choose(self.provider()).device;
+        let kept = self.inner.filler.lock().session.take();
+        kept.filter(|(on, _)| *on == device)
+    }
+
+    /// keeps the object remover's model open for a while
+    pub(crate) fn rest_filler(&self, session: (Device, Session)) {
+        let mut resting = self.inner.filler.lock();
+        resting.session = Some(session);
+        resting.since = Some(Instant::now());
+        if std::mem::replace(&mut resting.watched, true) {
+            return;
+        }
+        // it holds most of a gigabyte, so it must not stay forever
+        let inner = Arc::downgrade(&self.inner);
+        let spawned = std::thread::Builder::new()
+            .name("vellum-ai-rest".into())
+            .spawn(move || {
+                let mut wait = REST;
+                loop {
+                    std::thread::sleep(wait);
+                    let Some(inner) = inner.upgrade() else { return };
+                    let mut resting = inner.filler.lock();
+                    let rested = resting.since.map_or(REST, |s| s.elapsed());
+                    if resting.session.is_none() || rested >= REST {
+                        resting.session = None;
+                        resting.watched = false;
+                        return;
+                    }
+                    wait = REST - rested;
+                }
+            });
+        if spawned.is_err() {
+            resting.session = None;
+            resting.watched = false;
+        }
+    }
+
     /// starts downloading a model, or returns the job already doing it
     pub fn download(&self, id: &str) -> Result<JobId, AiError> {
         let spec = registry::find(id).ok_or_else(|| AiError::UnknownModel(id.to_owned()))?;
@@ -413,6 +470,9 @@ impl AiService {
         if name == objects::model().id {
             // an open file cannot be deleted on windows
             *self.inner.decoder.lock() = None;
+        }
+        if registry::find(name).is_some_and(|m| m.task == Task::RemoveObject) {
+            self.inner.filler.lock().session = None;
         }
         let freed = self
             .inner

@@ -14,7 +14,7 @@ use vellum_ai::fallback::{self, Attempt, Tiling};
 use vellum_ai::objects::{Click, Embedding, LookedAt, ObjectPicker};
 use vellum_ai::provider::{AiProvider, Device};
 use vellum_ai::registry;
-use vellum_ai::repair::{Enlarge, enlarge_with};
+use vellum_ai::repair::{Enlarge, FACE_POINTS, PhotoRepair, WINDOW, enlarge_with};
 use vellum_ai::runtime::Runtime;
 use vellum_ai::service::AiService;
 use vellum_ai::store::ModelStore;
@@ -271,7 +271,7 @@ fn repair_model(id: &str) -> Option<PathBuf> {
         eprintln!("VELLUM_MODELS_DIR is not set, so the real photo repair tests are skipped");
         return None;
     };
-    let spec = registry::find(id).unwrap();
+    let spec = registry::find(id).expect("the model is in the registry");
     let path = PathBuf::from(dir).join(id).join(spec.main_file().name);
     if !path.is_file() {
         eprintln!("{} is not there, so its test is skipped", path.display());
@@ -341,5 +341,105 @@ fn an_upscaled_picture_shows_no_seams() {
         // still the same picture, only bigger
         let average = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
         assert!((average(&tiled) - average(&picture)).abs() < 0.02);
+    }
+}
+
+/// the app's own service with one installed model, taken from `VELLUM_MODELS_DIR`
+fn service_with(rt: Runtime, id: &str, home: &Path) -> Option<(AiService, JobQueue)> {
+    let file = repair_model(id)?;
+    let spec = registry::find(id).expect("the model is in the registry");
+    let store = ModelStore::new(home);
+    std::fs::create_dir_all(store.dir(spec)).expect("a folder for the model");
+    std::fs::copy(file, store.file_path(spec, spec.main_file())).expect("a copy of the model");
+    store.mark_verified(spec).expect("a marker");
+    let bus = EventBus::new();
+    let jobs = JobQueue::new(JobLimits::default(), bus.clone());
+    let ai = AiService::new(
+        rt,
+        store,
+        Arc::new(HttpFetcher::new()),
+        jobs.clone(),
+        bus,
+        Arc::new(|| AiProvider::Cpu),
+        None,
+    );
+    Some((ai, jobs))
+}
+
+#[test]
+fn a_hole_is_filled_from_around_it() {
+    let Some(rt) = runtime() else { return };
+    let home = tempfile::tempdir().unwrap();
+    let Some((ai, jobs)) = service_with(rt, "lama", home.path()) else {
+        return;
+    };
+    // a red box on a soft blue slope
+    let n = WINDOW as usize;
+    let in_box = |i: usize| (200..300).contains(&(i % n)) && (220..280).contains(&(i / n));
+    let slope = move |i: usize| [0.1, 0.3, 0.4 + 0.4 * (i % n) as f32 / n as f32];
+    let picture: Vec<f32> = (0..n * n)
+        .flat_map(|i| if in_box(i) { [0.9, 0.1, 0.1] } else { slope(i) })
+        .collect();
+    let hole: Vec<f32> = (0..n * n).map(|i| f32::from(u8::from(in_box(i)))).collect();
+    // the second time the model is still open from the first
+    for _ in 0..2 {
+        let (repair, picture, hole) = (ai.clone(), picture.clone(), hole.clone());
+        let filled = Arc::new(OnceLock::new());
+        let out = filled.clone();
+        let job = jobs.submit(JobSpec::cpu("Remove object"), move |ctx: &JobContext| {
+            let _ = out.set(repair.hole_filler(ctx)?.fill(&picture, &hole)?);
+            Ok(serde_json::Value::Null)
+        });
+        let done = jobs.wait(job, Duration::from_secs(120)).unwrap();
+        assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+        let filled = filled.get().unwrap();
+        for (i, px) in filled.as_chunks::<3>().0.iter().enumerate() {
+            let most = if in_box(i) { 0.12 } else { 0.01 };
+            for (got, want) in px.iter().zip(slope(i)) {
+                assert!((got - want).abs() < most, "pixel {i}: {px:?}");
+            }
+        }
+    }
+    assert!(ai.delete("lama").is_ok());
+}
+
+#[test]
+fn a_restored_face_keeps_its_size_and_colours() {
+    let Some(rt) = runtime() else { return };
+    let home = tempfile::tempdir().unwrap();
+    let Some((ai, jobs)) = service_with(rt, "gfpgan-1.4", home.path()) else {
+        return;
+    };
+    // not much of a face, but enough to see that colours go in and come out the same way
+    let n = WINDOW as usize;
+    let face: Vec<f32> = (0..n * n)
+        .flat_map(|i| {
+            let (x, y) = ((i % n) as f32, (i / n) as f32);
+            let eye = FACE_POINTS[..2]
+                .iter()
+                .any(|p| (x - p[0]).hypot(y - p[1]) < 18.0);
+            let skin = ((x - 256.0) / 170.0).hypot((y - 280.0) / 220.0) < 1.0;
+            match (eye, skin) {
+                (true, _) => [0.1, 0.1, 0.1],
+                (_, true) => [0.85, 0.6, 0.5],
+                _ => [0.2, 0.3, 0.6],
+            }
+        })
+        .collect();
+    let restored = Arc::new(OnceLock::new());
+    let (out, given) = (restored.clone(), face.clone());
+    let job = jobs.submit(JobSpec::cpu("Restore faces"), move |ctx: &JobContext| {
+        let _ = out.set(ai.face_restorer(ctx)?.restore(&given)?);
+        Ok(serde_json::Value::Null)
+    });
+    let done = jobs.wait(job, Duration::from_secs(120)).unwrap();
+    assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+    let restored = restored.get().unwrap();
+    assert_eq!(restored.len(), face.len());
+    let mean =
+        |v: &[f32], c: usize| v.iter().skip(c).step_by(3).sum::<f32>() / (v.len() / 3) as f32;
+    for c in 0..3 {
+        let (was, is) = (mean(&face, c), mean(restored, c));
+        assert!((was - is).abs() < 0.1, "channel {c}: {was} became {is}");
     }
 }

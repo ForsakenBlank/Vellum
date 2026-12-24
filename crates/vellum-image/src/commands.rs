@@ -88,13 +88,25 @@ impl<E: Edit> Cmd<E> {
     /// the result is put in place; otherwise the edit runs again.
     pub fn ahead(mut edit: E, doc: &ImageDocument) -> Result<Self, String> {
         let mut after = doc.clone();
-        edit.run(&mut after)?;
+        change(&mut edit, &mut after)?;
         Ok(Self {
             edit,
             memo: None,
             ahead: Some(Box::new((doc.clone(), after))),
         })
     }
+}
+
+/// runs an edit, and keeps cutouts fitting their layers when it moves the whole canvas
+fn change<E: Edit>(edit: &mut E, doc: &mut ImageDocument) -> Result<(), String> {
+    let steps = if E::MOVES_CANVAS {
+        crate::cutout::in_step(doc)
+    } else {
+        Vec::new()
+    };
+    edit.run(doc)?;
+    crate::cutout::settle(doc, &steps);
+    Ok(())
 }
 
 /// true if two documents hold the same things, without comparing pixels
@@ -164,16 +176,10 @@ impl<E: Edit> Command<ImageDocument> for Cmd<E> {
         match self.ahead.take() {
             Some(ready) if same_document(&ready.0, doc) => restore(doc, &ready.1),
             _ => {
-                let steps = if E::MOVES_CANVAS {
-                    crate::cutout::in_step(doc)
-                } else {
-                    Vec::new()
-                };
-                if let Err(err) = self.edit.run(doc) {
+                if let Err(err) = change(&mut self.edit, doc) {
                     *doc = before;
                     return Err(CommandError::failed(err));
                 }
-                crate::cutout::settle(doc, &steps);
             }
         }
         let cost = changed_bytes(&before, doc);
@@ -1645,6 +1651,8 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<crate::cutout::CutoutStroke>(&mut r, "Remove background");
     add::<crate::cutout::CutoutObject>(&mut r, "Remove background");
     add::<crate::cutout::ClearCutoutPaint>(&mut r, "Remove background");
+    add::<crate::repair::AddRepair>(&mut r, "Retouch");
+    add::<crate::upscale::Upscale>(&mut r, "Image");
     add::<SelectShape>(&mut r, "Select");
     add::<SelectWand>(&mut r, "Select");
     add::<SelectQuick>(&mut r, "Select");

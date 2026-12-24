@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vellum_ai::{CutoutQuality, SubjectFinder};
@@ -75,18 +76,8 @@ impl ImageService {
 
     /// removes the background of every file in a quick tool session, one job per file
     pub fn run_batch_cutout(&self, id: &str) -> Result<Vec<JobId>, String> {
-        let doc = self.app().documents.state(id).map_err(failed)?;
-        if doc.info.tool.as_deref() != Some(REMOVE_BACKGROUND_TOOL) {
-            return Err("That document is not a remove background batch.".into());
-        }
-        if doc.info.inputs.is_empty() {
-            return Err("Add a photo first. Drop one on the window or use Add files.".into());
-        }
-        let options: BatchCutoutOptions = match doc.state.get("options") {
-            Some(v) if !v.is_null() => serde_json::from_value(v.clone())
-                .map_err(|err| format!("The options could not be read: {err}"))?,
-            _ => BatchCutoutOptions::default(),
-        };
+        let (options, files): (BatchCutoutOptions, _) =
+            self.batch_session(id, REMOVE_BACKGROUND_TOOL)?;
         if let CutoutBackground::Picture { path } = &options.background
             && !Path::new(path).is_file()
         {
@@ -98,7 +89,33 @@ impl ImageService {
             .lock()
             .clone()
             .ok_or("The AI tools are off, so subjects cannot be found. See Settings, AI.")?;
-        // a file already waiting or running is not queued twice
+        Ok(files
+            .into_iter()
+            .map(|input| {
+                self.submit_cutout(id, PathBuf::from(input), options.clone(), finder.clone())
+            })
+            .collect())
+    }
+
+    /// the options of a quick tool session that works on photos, and the files to run. a
+    /// file already waiting or running is not queued twice.
+    pub(super) fn batch_session<O: DeserializeOwned + Default>(
+        &self,
+        id: &str,
+        tool: &str,
+    ) -> Result<(O, Vec<String>), String> {
+        let doc = self.app().documents.state(id).map_err(failed)?;
+        if doc.info.tool.as_deref() != Some(tool) {
+            return Err("That document belongs to another tool.".into());
+        }
+        if doc.info.inputs.is_empty() {
+            return Err("Add a photo first. Drop one on the window or use Add files.".into());
+        }
+        let options = match doc.state.get("options") {
+            Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+                .map_err(|err| format!("The options could not be read: {err}"))?,
+            _ => O::default(),
+        };
         let busy: Vec<String> = self
             .app()
             .jobs
@@ -107,15 +124,9 @@ impl ImageService {
             .filter(|j| j.owner.as_deref() == Some(id) && !j.state.is_finished())
             .filter_map(|j| j.subject)
             .collect();
-        Ok(doc
-            .info
-            .inputs
-            .iter()
-            .filter(|input| !busy.contains(input))
-            .map(|input| {
-                self.submit_cutout(id, PathBuf::from(input), options.clone(), finder.clone())
-            })
-            .collect())
+        let mut files = doc.info.inputs;
+        files.retain(|f| !busy.contains(f));
+        Ok((options, files))
     }
 
     fn submit_cutout(
@@ -199,13 +210,8 @@ impl ImageService {
         ctx.checkpoint()?;
 
         ctx.set_message("Saving");
-        let settings = self.app().settings.get();
-        let folder = settings.export.output_folder.as_deref().map(Path::new);
-        if let Some(folder) = folder {
-            std::fs::create_dir_all(folder).map_err(JobError::failed)?;
-        }
         let export = options.export();
-        let output = naming::output_for(input, folder, Some("cutout"), export.format.extension());
+        let output = self.batch_output(input, "cutout", &export)?;
         let mut result = self.export_doc(&doc, output.path(), &export, ctx)?;
         result.source = input.display().to_string();
         result.source_bytes = std::fs::metadata(input).ok().map(|m| m.len());
@@ -234,7 +240,27 @@ impl ImageService {
         Ok(result)
     }
 
-    fn export_doc(
+    /// a free place for the result of `input`: next to it, or in the folder settings name
+    pub(super) fn batch_output(
+        &self,
+        input: &Path,
+        label: &str,
+        export: &ExportOptions,
+    ) -> Result<naming::Reserved, JobError> {
+        let settings = self.app().settings.get();
+        let folder = settings.export.output_folder.as_deref().map(Path::new);
+        if let Some(folder) = folder {
+            std::fs::create_dir_all(folder).map_err(JobError::failed)?;
+        }
+        Ok(naming::output_for(
+            input,
+            folder,
+            Some(label),
+            export.format.extension(),
+        ))
+    }
+
+    pub(super) fn export_doc(
         &self,
         doc: &ImageDocument,
         path: &Path,

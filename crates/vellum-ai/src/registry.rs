@@ -203,7 +203,7 @@ pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "real-esrgan-general",
         name: "Real-ESRGAN General x4v3",
-        purpose: "Upscales quickly and also removes noise. Small, good on the processor.",
+        purpose: "Upscales quickly, and reduces noise. Small, good on the processor.",
         task: Task::Upscale,
         step: "7e",
         default_for_task: false,
@@ -260,7 +260,7 @@ pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "2dfan4",
         name: "2DFAN-4",
-        purpose: "Finds 68 points on a face (eyes, nose, mouth, jaw) for face aware liquify.",
+        purpose: "Finds 68 points on a face (eyes, nose, mouth, jaw), for face restore and face aware liquify.",
         task: Task::FaceLandmarks,
         step: "7d",
         default_for_task: true,

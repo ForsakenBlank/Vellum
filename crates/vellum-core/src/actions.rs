@@ -301,6 +301,9 @@ app_commands! {
     RemoveBackground = "tool.remove_background", "Quick tools", "Remove background from photos",
         "Cut the subject out of one photo, or a whole batch.",
         |ctx| { ui(ctx, "tool.remove_background") }
+    UpscalePhotos = "tool.upscale", "Quick tools", "Upscale photos",
+        "Make photos two or four times bigger with AI, one or a whole batch.",
+        |ctx| { ui(ctx, "tool.upscale") }
     Convert = "tool.convert", "Quick tools", "Convert",
         "Change a file to another format.",
         |ctx| { ui(ctx, "tool.convert") }
@@ -341,6 +344,9 @@ app_commands! {
     ToolSmartSelect = "image.tool.smart_select", "Image tools", "Smart select tool",
         "Point at an object and click to select it.",
         |ctx| { ui(ctx, "image.tool.smart_select") }
+    ToolRemove = "image.tool.remove", "Image tools", "Object remover tool",
+        "Paint over something and it disappears.",
+        |ctx| { ui(ctx, "image.tool.remove") }
     ToolCrop = "image.tool.crop", "Image tools", "Crop tool",
         "Cut the picture down, straighten it or fix its perspective.",
         |ctx| { ui(ctx, "image.tool.crop") }
@@ -617,6 +623,18 @@ app_commands! {
     RemoveLayerBackground = "image.remove_background", "Image", "Remove background",
         "Find the subject of the current layer and mask the rest, then touch it up.",
         |ctx| { ui(ctx, "image.remove_background") }
+    RemoveObject = "image.remove_object", "Image", "Remove object",
+        "Make what is selected or painted over disappear, on a new layer.",
+        |ctx| { ui(ctx, "image.remove_object") }
+    UpscaleImage = "image.upscale", "Image", "Upscale",
+        "Make the picture two or four times bigger with AI.",
+        |ctx| { ui(ctx, "image.upscale") }
+    RestoreFaces = "image.restore_faces", "Image", "Restore faces",
+        "Sharpen blurry or damaged faces, on a new layer.",
+        |ctx| { ui(ctx, "image.restore_faces") }
+    ReduceNoise = "image.reduce_noise", "Image", "Reduce noise",
+        "Clean up a grainy photo with AI, on a new layer.",
+        |ctx| { ui(ctx, "image.reduce_noise") }
     Adjustments = "image.adjustments", "Image", "Adjustments",
         "Add an adjustment layer: curves, levels, hue and saturation and more.",
         |ctx| { ui(ctx, "image.adjustments") }
