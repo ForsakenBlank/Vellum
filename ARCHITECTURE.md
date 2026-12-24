@@ -1248,3 +1248,80 @@ The brush mesh and the slider offsets are kept apart (`Live.warp` and `Live.face
 - The brush measures its radius on the mesh before the face sliders, so with a strong slider it sits a few pixels off what is shown.
 - Saving a fixed batch result overwrites that result file, also if something else replaced it since.
 - After a crash, a restored fix tab saves like any new picture and no longer updates the batch result.
+
+## 30. Object remover, upscale, restore faces and reduce noise
+
+Step 7e. Crates: `vellum-ai` (`repair.rs`, `tiles.rs`), `vellum-image` (`removal.rs`, `restore.rs`, `repair.rs`, `upscale.rs`, `service/repair.rs`, `service/upscale.rs`). Window: `ui/src/workspaces/image/repair/` and `ui/src/workspaces/tools/Upscale.tsx`.
+
+```
+ marks or selection ── Hole ── windows ── LaMa, one 512 window after another ──┐
+ FaceFinder (7d) ── each face turned upright ── GFPGAN ── oval, own light ─────┼── AddRepair: a new layer
+ picture ── tiles ── Real-ESRGAN General, 4x, averaged back to 1x ─────────────┘
+ every pixel layer ── tiles ── Real-ESRGAN, 4x or averaged to 2x ── rows ── Upscale: the whole document
+```
+
+`PhotoRepair` is the trait the image crate asks (`hole_filler`, `face_restorer`, `enlarge`); `AiService` implements it and tests use one without models.
+
+### Repairs are layers
+
+Remove object, Restore faces and Reduce noise never change the photo. Each adds a layer (`image.repair.add`) that can be faded, masked, deleted or undone.
+
+- **What a repair sees** is the active layer and everything under it, as one picture (`repair::under`). So a second removal sees the first one, and a title above the photo is not drawn into the fill.
+- **Where it lands** is right above that layer, or above the layers clipped to it, since a layer put between would take the clipping over.
+- **A change under it while the model worked** makes the job refuse, like the other AI tools. A change above does not matter. Two removals can run at once for the same reason: both land above the same photo.
+- A selection limits Reduce noise and picks which faces to restore.
+- Reduce noise lands at 80 percent opacity, because the model is strong and a little of the photo's grain looks better than none.
+
+### The object remover (`removal.rs`)
+
+LaMa takes 512 by 512 pixels and nothing else, so the work is choosing what to show it.
+
+- **The hole** is what was marked plus 4 to 24 pixels around it, because a brush seldom reaches the very edge of a thing and what is left would be drawn on. The fill is solid over the marks and fades out in that rim.
+- **Windows.** Marks near each other form a group. A group that fits in half a window is filled at full size. A bigger one is seen shrunk, with as much around it as it is wide. A long thin one (a wire, a crack) is walked along at full size, as long as no window is more than 35 percent hole; each window fills only its middle, and the next one builds on it.
+- Past the edge of the picture the model sees a mirror image.
+- The model takes about 7 seconds to open and 3 to 4 to run, so `AiService` keeps it open for three minutes after the last stroke (about 0.9 GB), then closes it.
+
+*Rejected: always shrinking the whole hole into one window.* Simple, but a wire across a 12 megapixel photo becomes six pixels wide and its fill a blurry stripe.
+
+### Upscaling in tiles
+
+- **Never the whole picture.** `Tiling::Always` starts at tiles of 256 pixels. The 4x answer to a 12 megapixel photo needs tens of gigabytes in one go, and on Linux the system may kill the app rather than refuse the memory. 256 is also the quickest size per pixel on a processor.
+- **Overlap of 24 pixels, faded.** What the models draw near a tile's edge differs from what they would draw with more to see, by about 0.005 at the edge itself and a third of that 24 pixels in. Two neighbouring tiles' weights add up to one, so the edge itself counts for next to nothing. A test runs the real model tiled and whole: they differ by 0.0005 on average, an eighth of one step of an 8 bit channel, and by under five steps at the worst pixel. On a real 4x upscale of 12 megapixels, neighbouring pixels differ no more at tile borders than anywhere else.
+- **Rows leave as they are done.** The stitcher holds one tile's height of output and hands finished rows to a sink, so the answer is only in memory as the layer's own tiles.
+- **2x is the 4x answer averaged**, and Reduce noise is the 4x answer averaged back to the photo's size. The registry has no 2x model, and the averaging keeps the cleaning up.
+- **The document grows as a whole.** The model redraws every pixel layer; masks, text, shapes, guides and smart objects go through Image size in the same step. Smart objects are therefore scaled the plain way until they are rasterized.
+- **See through layers:** the model knows no transparency, so hidden pixels take the colours beside them and the alpha is scaled the plain way. In 32 bit documents what is brighter than white is scaled the plain way too and added back.
+
+`Cmd::ahead` now also keeps cutouts in step for edits that move the canvas, which Upscale is the first to need.
+
+### Restoring faces (`restore.rs`)
+
+7d's `FaceFinder` gives 68 points; five of them (eyes, nose, corners of the mouth) fix the turn, scale and place that bring a face to where GFPGAN expects it. What comes back is laid over an oval around brows, cheeks and chin, without the hair and background it only guesses at. GFPGAN changes the light a little, which would show as a patch, so wide soft tones come from the photo and detail from the model.
+
+### How long it takes
+
+`cargo run --release -p vellum-image --example repair_photo`, on a 12 megapixel photo (4000 by 3000), 4 shared cores of a cloud Xeon, ONNX Runtime 1.29 on the processor, models already downloaded, session opening included. No graphics card was available, so there are no numbers for one.
+
+| | time |
+|---|---|
+| Remove a small object, first stroke (opens the model) | 11 to 14 s |
+| Remove a small object, the next stroke | 4 s |
+| Remove something 600 pixels long, first stroke | 17 s |
+| Remove a person 1500 pixels tall, first stroke | 12 s |
+| Remove a wire across the whole photo, first stroke | 49 s |
+| Restore one face, finding it included | 3 s |
+| Reduce noise | 124 to 135 s |
+| Upscale 2x, Faster | 141 s |
+| Upscale 4x, Faster | 136 s |
+| Upscale 4x, Best detail | 1832 s (30 and a half minutes) |
+
+2x and 4x take the same time, since the model always makes 4x. The machine is a shared cloud one, so a run can be a tenth faster or slower.
+
+### Known limits
+
+- Only the processor was tried. CUDA, DirectML and Core ML were not.
+- LaMa's fill of a big hole is made at 512 pixels and enlarged, so it is softer than the photo around it.
+- GFPGAN draws 512 pixels per face. A face bigger than that in the photo gets softer, not sharper; lower the layer's opacity or skip it.
+- YuNet looks at the whole picture at 640 pixels, so very small faces in a big group photo are missed. Crop to them first.
+- On a picture with nothing behind it, a repair makes half see through edges a little more solid, because it is a layer on top.
+- A recorded repair or upscale cannot replay on its own, because commands do not run models.

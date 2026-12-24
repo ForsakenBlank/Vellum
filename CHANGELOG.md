@@ -4,6 +4,21 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7e: object remover, upscale and face restore (2026-12-24)
+
+Added
+
+- Object remover (K, or the toolbox): paint over something and it disappears. It starts after each stroke, or paint several places first and press Remove or Enter. With something selected, Remove object in the Image menu (or Remove selection in the options bar) takes that out without painting. Thin things like wires are followed at full size.
+- Upscale, in the Image menu: 2x or 4x with Real-ESRGAN, for the whole picture with all its layers, masks and text. Pick Faster or Best detail. It works in overlapping tiles that are blended, so no seams show, and big pictures do not run out of memory.
+- Upscale quick tool: drop one photo or many on the card, pick 2x or 4x and a format, and each is saved next to the original.
+- Restore faces: finds every face and redraws it sharp with GFPGAN, keeping the photo's own light. A selection picks which faces.
+- Reduce noise: cleans up a grainy photo, or the selected part of it.
+- The object remover, Restore faces and Reduce noise put their result on a new layer above the current one, so it can be faded, masked or undone. All of these run on this computer as jobs with progress and a Stop button. The models download on first use: LaMa 208 MB, Real-ESRGAN 2 or 34 MB, GFPGAN 340 MB.
+
+Fixed
+
+- Slow edits that change the canvas size keep a cutout's mask adjustable afterwards.
+
 ### Phase 7, step 7d: batch background removal and AI selection extras (2026-12-24)
 
 Added

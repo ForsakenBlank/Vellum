@@ -55,7 +55,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 7b | Background remover | Done | Opus 5.5 | high | 1.2% | 41.2% |
 | 7c | Click to select (SAM 2) | Done | Opus 5.5 | high | 1% | 42.2% |
 | 7d | Batch background removal, AI selection extras | Done | Sonnet 5.5 | high | 0.8% | 43% |
-| 7e | Object remover, upscale, face restore | Not started | Sonnet 5.5 | high | 1% | 44% |
+| 7e | Object remover, upscale, face restore | Done | Sonnet 5.5 | high | 1% | 44% |
 | 7f | Colourise, depth blur, sky replace, OCR | Not started | Sonnet 5.5 | high | 1% | 45% |
 | 8a | Timeline data model | Not started | Opus 5.5 | xhigh | 1.8% | 46.8% |
 | 8b | Playback engine | Not started | Opus 5.5 | xhigh | 2% | 48.8% |
@@ -989,9 +989,11 @@ tests for the batch list and landmark to warp maths.
 #### 7e: Object remover, upscale and face restore
 
 **Done when:**
-- [ ] Object remover (LaMa): paint over something or use the selection, it disappears
-- [ ] Upscale 2x and 4x (Real-ESRGAN), tiled for big images
-- [ ] Face restore and denoise
+- [x] Object remover (LaMa): paint over something or use the selection, it disappears
+- [x] Upscale 2x and 4x (Real-ESRGAN), tiled for big images
+- [x] Face restore and denoise
+
+Notes from 7e: results of the object remover, Restore faces and Reduce noise go on a new layer that sees only what is under it (`vellum-image/src/repair.rs`), so 7f's colourise can be a fourth `Repair`. `PhotoRepair` in `vellum-ai/src/repair.rs` keeps a model open between runs of one job, and `tiles::run_rows` stitches big answers without holding them in memory. CodeFormer cannot ship (non-commercial), so faces use GFPGAN 1.4, which still needs the legal review noted in 7a. Upscale starts on the small Real-ESRGAN General model, because x4plus is over ten times slower on a processor. On a 12 megapixel photo, 4 shared cloud cores, models downloaded: remove a small object 11 to 14 seconds the first time and 4 after that, restore a face 3 seconds, reduce noise about 2 minutes, upscale 2x or 4x about 2 minutes 20 with Faster and 30 and a half minutes with Best detail. No graphics card was available, so there are no numbers for one. The object remover, faces, noise and a 2x upscale were clicked through in the desktop app on Linux; the batch was run in the browser tests and Rust tests only. Recorded repairs and upscales cannot replay without the model, so phase 16 must send those records through `ImageService::repair` and `upscale`. See `ARCHITECTURE.md` section 30.
 
 **Model:** Sonnet 5.5 · **Effort:** high
 
