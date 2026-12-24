@@ -29,6 +29,8 @@ import { fileName } from "../../../lib/routing";
 import { useJobs } from "../../../state/jobs";
 import { useUi } from "../../../state/ui";
 import { stepSize } from "../geometry";
+import { LookStatus } from "../objects/LookStatus";
+import { useLook } from "../objects/useLook";
 import { pickPicture } from "../smart/smartObjects";
 import { ColorField, Section, Slide } from "../style/StyleControls";
 import { useLive } from "../warp/useLive";
@@ -215,11 +217,15 @@ export function CutoutPanel({
     () => ({ keep: options.keep, size, hardness: options.hardness }),
     [options.keep, size, options.hardness],
   );
-  const live = useLive({ brush, ready });
+  const clicking = options.touch === "objects";
+  const look = useLook(doc, id, clicking && ready, layer);
+  const looked = look.phase.kind === "ready";
+  const { again } = look;
+  const live = useLive({ brush, ready, clicking, looked, again });
   useEffect(() => {
-    live.set({ brush, ready });
+    live.set({ brush, ready, clicking, looked, again });
     view?.redraw();
-  }, [live, brush, ready, view]);
+  }, [live, brush, ready, clicking, looked, again, view]);
   const tool = useMemo(
     () =>
       cutoutTool({
@@ -227,6 +233,11 @@ export function CutoutPanel({
         layer: id,
         brush: () => live.get().brush,
         ready: () => live.get().ready,
+        clicking: () => live.get().clicking,
+        looked: () => live.get().looked,
+        forgotten: () => {
+          live.get().again();
+        },
         starting: () => {
           const now = useCutout.getState();
           now.set({ view: paintableView(now.view) });
@@ -279,6 +290,7 @@ export function CutoutPanel({
       const at = now.size ?? size;
       const key = e.key.toLowerCase();
       if (key === "x") now.set({ keep: !now.keep });
+      else if (key === "c") now.set({ touch: now.touch === "brush" ? "objects" : "brush" });
       else if (key === "f") now.set({ view: nextView(now.view, e.shiftKey) });
       else if (key === "[") now.set({ size: stepSize(at, -1) });
       else if (key === "]") now.set({ size: stepSize(at, 1) });
@@ -412,21 +424,47 @@ export function CutoutPanel({
       <fieldset disabled={!ready} className="flex flex-col gap-3 disabled:opacity-50">
         <Section title="Touch up">
           <Choice
-            label="Brush"
+            label="Touch up with"
+            value={options.touch}
+            disabled={!ready}
+            options={[
+              {
+                id: "brush",
+                label: "Brush",
+                tip: "Paint over the parts to change",
+                shortcut: "C",
+              },
+              {
+                id: "objects",
+                label: "Click objects",
+                tip: "Point at an object to see it, and click to keep or remove all of it",
+                shortcut: "C",
+              },
+            ]}
+            onPick={(touch) => {
+              set({ touch });
+            }}
+          />
+          <Choice
+            label={clicking ? "A click will" : "Brush"}
             value={options.keep ? "keep" : "erase"}
             disabled={!ready}
             options={[
               {
                 id: "keep",
                 label: "Keep",
-                tip: "Paint parts back in. Hold Alt to erase",
+                tip: clicking
+                  ? "Click an object to bring it back. Hold Alt to erase it"
+                  : "Paint parts back in. Hold Alt to erase",
                 icon: Brush,
                 shortcut: "X",
               },
               {
                 id: "erase",
                 label: "Erase",
-                tip: "Paint parts away. Hold Alt to keep",
+                tip: clicking
+                  ? "Click an object to take it away. Hold Alt to keep it"
+                  : "Paint parts away. Hold Alt to keep",
                 icon: Eraser,
                 shortcut: "X",
               },
@@ -435,35 +473,46 @@ export function CutoutPanel({
               set({ keep: b === "keep" });
             }}
           />
-          <Slide
-            label="Size"
-            value={size}
-            min={1}
-            max={Math.max(1000, size)}
-            unit=" px"
-            onChange={(v) => {
-              set({ size: Math.round(v) });
-            }}
-          />
-          <Slide
-            label="Hardness"
-            value={Math.round(options.hardness * 100)}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(v) => {
-              set({ hardness: v / 100 });
-            }}
-          />
+          {clicking ? (
+            <LookStatus look={look}>
+              <p className="text-2xs text-fg-subtle">
+                Point at something in the photo to see what a click would{" "}
+                {options.keep ? "keep" : "erase"}.
+              </p>
+            </LookStatus>
+          ) : (
+            <>
+              <Slide
+                label="Size"
+                value={size}
+                min={1}
+                max={Math.max(1000, size)}
+                unit=" px"
+                onChange={(v) => {
+                  set({ size: Math.round(v) });
+                }}
+              />
+              <Slide
+                label="Hardness"
+                value={Math.round(options.hardness * 100)}
+                min={0}
+                max={100}
+                unit="%"
+                onChange={(v) => {
+                  set({ hardness: v / 100 });
+                }}
+              />
+            </>
+          )}
           {cutout?.painted && (
             <Button
               size="sm"
-              tooltip="Take off every keep and erase stroke. The settings stay"
+              tooltip="Take off every keep and erase stroke, and every object clicked. The settings stay"
               onClick={() => {
                 ipc.imageCommand(doc, "image.cutout.clear_paint", { id }).catch(fail);
               }}
             >
-              Clear brush strokes
+              Clear touch ups
             </Button>
           )}
         </Section>
@@ -586,7 +635,7 @@ export function CutoutPanel({
           <Button
             size="sm"
             icon={<RefreshCw className="size-3.5" />}
-            tooltip="Start over from what the model finds. Brush strokes are cleared; undo brings them back"
+            tooltip="Start over from what the model finds. Touch ups are cleared; undo brings them back"
             disabled={working}
             onClick={() => {
               find(options.quality);

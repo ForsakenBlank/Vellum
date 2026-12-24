@@ -10,7 +10,6 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use vellum_ai::ObjectMask;
-use vellum_ai::vision::sigmoid;
 use vellum_gpu::IRect;
 
 use crate::commands::{self, Edit};
@@ -165,6 +164,12 @@ fn contours(values: &[f32], w: usize, h: usize) -> Vec<Vec<[f32; 2]>> {
     loops
 }
 
+/// how steeply the model's answer turns from out to in. it moves by several units from one
+/// of its cells to the next at a clear edge.
+const UNSURE: f32 = 0.5;
+/// the fit leaves a faint fringe; this takes it off and keeps the edge smooth
+const CRISP: f32 = -0.3;
+
 /// how much each pixel belongs to the object, fitted to the edges in the picture. only
 /// covers the part of the layer the object is in.
 pub fn cover(doc: &ImageDocument, layer: &Layer, found: &FoundObject) -> Result<GrayBuf, String> {
@@ -200,9 +205,13 @@ pub fn cover(doc: &ImageDocument, layer: &Layer, found: &FoundObject) -> Result<
     .expand((scale * 4.0).ceil() as i32 + 2)
     .intersect(&rect);
     let mut out = matte::stretch_part(&mask.logits, mask.width, mask.height, rect, area);
-    out.data.par_iter_mut().for_each(|v| *v = sigmoid(*v));
+    // a click asks for all of an object, so what the model was unsure about counts as in or
+    // out rather than leaving a ghost of itself half selected
+    out.data
+        .par_iter_mut()
+        .for_each(|v| *v = (*v * UNSURE + 0.5).clamp(0.0, 1.0));
     let how = Refine {
-        edge: 0.0,
+        edge: CRISP,
         hair: 0.0,
         scale,
     };

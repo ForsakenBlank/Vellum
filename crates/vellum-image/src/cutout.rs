@@ -497,35 +497,53 @@ pub fn subject(doc: &ImageDocument, id: LayerId) -> Result<&Layer, String> {
     Ok(layer)
 }
 
-/// the picture averaged down to `w` by `h`, for a model
+/// the picture at `w` by `h`, for a model: averaged down, or blended up when it is smaller
 pub fn draw_at(pic: &ColorBuf, w: u32, h: u32) -> Vec<f32> {
     let mut out = vec![0.0; (w * h * 3) as usize];
     let rect = pic.rect;
-    let span = |i: u32, n: u32, of: u32| {
-        let a = u64::from(i) * u64::from(of) / u64::from(n);
-        let b = (u64::from(i + 1) * u64::from(of)).div_ceil(u64::from(n));
-        (a as i32, b.max(a + 1) as i32)
-    };
+    let (across, down) = (samples(w, rect.w), samples(h, rect.h));
     out.par_chunks_mut((w * 3) as usize)
-        .enumerate()
-        .for_each(|(y, row)| {
-            let (y0, y1) = span(y as u32, h, rect.h);
-            for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                let (x0, x1) = span(x as u32, w, rect.w);
-                for sy in y0..y1 {
-                    for sx in x0..x1 {
-                        let c = pic.get(rect.x + sx, rect.y + sy);
+        .zip(&down)
+        .for_each(|(row, (y0, ys))| {
+            for (px, (x0, xs)) in row.as_chunks_mut::<3>().0.iter_mut().zip(&across) {
+                for (sy, wy) in ys.iter().enumerate() {
+                    for (sx, wx) in xs.iter().enumerate() {
+                        let c = pic.get(rect.x + x0 + sx as i32, rect.y + y0 + sy as i32);
                         for k in 0..3 {
                             // see through parts look white, like on a page
-                            px[k] += c[k] * c[3] + 1.0 - c[3];
+                            px[k] += (c[k] * c[3] + 1.0 - c[3]) * wx * wy;
                         }
                     }
                 }
-                let n = ((x1 - x0) * (y1 - y0)) as f32;
-                px.iter_mut().for_each(|v| *v /= n);
             }
         });
     out
+}
+
+/// for each of `n` pixels drawn from a line of `of`: the first one to read and how much
+/// each from there on counts
+fn samples(n: u32, of: u32) -> Vec<(i32, Vec<f32>)> {
+    (0..n)
+        .map(|i| {
+            if n > of {
+                let last = of.saturating_sub(1) as f32;
+                let at = ((i as f32 + 0.5) * of as f32 / n as f32 - 0.5).clamp(0.0, last);
+                let part = at.fract();
+                let weights = if part > 0.0 {
+                    vec![1.0 - part, part]
+                } else {
+                    vec![1.0]
+                };
+                return (at as i32, weights);
+            }
+            let a = u64::from(i) * u64::from(of) / u64::from(n);
+            let b = (u64::from(i + 1) * u64::from(of))
+                .div_ceil(u64::from(n))
+                .max(a + 1);
+            let count = (b - a) as usize;
+            (a as i32, vec![1.0 / count as f32; count])
+        })
+        .collect()
 }
 
 /// what the model found, before the layer has it
@@ -1200,7 +1218,7 @@ impl Edit for CutoutObject {
     }
 }
 
-/// takes every keep and erase stroke off again, leaving the settings alone
+/// takes every keep and erase stroke and click off again, leaving the settings alone
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ClearCutoutPaint {
@@ -1209,14 +1227,14 @@ pub struct ClearCutoutPaint {
 
 impl Edit for ClearCutoutPaint {
     const KIND: &'static str = "image.cutout.clear_paint";
-    const TITLE: &'static str = "Clear brush strokes";
-    const DESCRIPTION: &'static str = "Undo all keep and erase brushing on a cutout.";
+    const TITLE: &'static str = "Clear touch ups";
+    const DESCRIPTION: &'static str = "Undo every keep and erase stroke and click on a cutout.";
     fn run(&mut self, doc: &mut ImageDocument) -> Result<(), String> {
         let id = pick(doc, self.id)?;
         let layer = subject(doc, id)?.clone();
         let mut cut = Cutout::of(&layer).ok_or("Remove the layer's background first.")?;
         if !cut.painted() {
-            return Err("There are no brush strokes to clear.".into());
+            return Err("There are no touch ups to clear.".into());
         }
         cut.touched = empty_gray();
         cut.kept = empty_gray();
@@ -1886,6 +1904,18 @@ mod tests {
         doc.layers
             .push(Layer::pixels(empty, "Empty", Raster::rgba(Depth::U8)));
         assert!(picture(&doc, empty).unwrap_err().contains("is empty"));
+    }
+
+    #[test]
+    fn a_small_picture_is_blended_up_for_a_model() {
+        let mut r = Raster::rgba(Depth::U8);
+        let two = IRect::of_size(2, 1);
+        r.write(two, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+        let up = draw_at(&ColorBuf::from_raster(&r, two), 8, 1);
+        let red: Vec<f32> = up.iter().step_by(3).copied().collect();
+        assert!(red.windows(2).all(|w| w[0] <= w[1]), "{red:?}");
+        assert!(red[0] == 0.0 && red[7] == 1.0);
+        assert!((red[3] + red[4] - 1.0).abs() < 1e-3 && red[4] - red[3] < 0.3);
     }
 
     #[test]

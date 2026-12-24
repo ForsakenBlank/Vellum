@@ -4,6 +4,7 @@ import type { Combine } from "../../bindings/Combine";
 import type { ImageState } from "../../bindings/ImageState";
 import type { GradientKind } from "../../bindings/GradientKind";
 import { ArtboardOptions } from "./artboard/ArtboardOptions";
+import { SmartOptions } from "./objects/SmartOptions";
 import { Check, Num, Pick } from "./optionControls";
 import { RetouchOptions } from "./retouch/RetouchOptions";
 import { useSessions } from "./session";
@@ -360,6 +361,9 @@ export function OptionsBar({
           />
         </>
       );
+      break;
+    case "smart":
+      body = <SmartOptions doc={doc} state={state} />;
       break;
     case "gradient":
       body = (

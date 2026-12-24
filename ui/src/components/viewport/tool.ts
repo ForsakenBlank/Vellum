@@ -30,6 +30,8 @@ export interface ViewportTool {
   up?: (event: PointerEvent, cx: ViewportContext) => void;
   /** the press was lost (the pointer left the window, escape) */
   cancel?: (cx: ViewportContext) => void;
+  /** the pointer left the view */
+  leave?: (cx: ViewportContext) => void;
   /** a key pressed while the view has focus; true if the tool used it */
   key?: (event: KeyboardEvent, cx: ViewportContext) => boolean;
   doubleClick?: (event: MouseEvent, cx: ViewportContext) => boolean;

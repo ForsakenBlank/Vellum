@@ -163,10 +163,8 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     if (v.doc !== id) v.pick(id, null);
   }, [id]);
 
-  // marching ants, refetched when the selection or the zoom level changes
-  const selectionKey = state?.selectionBounds
-    ? JSON.stringify(state.selectionBounds) + String(state.quickMask)
-    : "";
+  // marching ants, refetched when the zoom level or anything in the document changes: the
+  // state only says where the selection is, and a hole in it does not change that
   const showAnts = Boolean(state?.selection) && !state?.quickMask;
   useEffect(() => {
     if (!showAnts) return;
@@ -180,8 +178,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     return () => {
       stale = true;
     };
-    // the outline only depends on the selection, which the key stands for
-  }, [id, level, selectionKey, showAnts]);
+  }, [id, level, state, showAnts]);
 
   // layer thumbnails, a moment after the last change so a stroke does not ask for many
   useEffect(() => {
@@ -411,6 +408,9 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       "image.tool.wand": () => {
         set({ tool: "wand" });
+      },
+      "image.tool.smart_select": () => {
+        set({ tool: "smart" });
       },
       "image.tool.wand_cycle": () => {
         set({ tool: "wand", wand: cycle(["wand", "quick"] as const, t().wand) });

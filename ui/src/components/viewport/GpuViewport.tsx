@@ -604,6 +604,7 @@ export function GpuViewport({ document: docId, title, tool, onReady, onZoom, onC
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           onPointerLeave={() => {
+            if (context.current) toolRef.current?.leave?.(context.current);
             overlayDirty.current = true;
           }}
           onDoubleClick={(event) => {

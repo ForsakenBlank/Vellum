@@ -17,6 +17,7 @@ import type { LiquifyBrush } from "../bindings/LiquifyBrush";
 import type { Pin } from "../bindings/Pin";
 import type { AutosaveStatus } from "../bindings/AutosaveStatus";
 import type { CacheStats } from "../bindings/CacheStats";
+import type { Combine } from "../bindings/Combine";
 import type { CommandInfo } from "../bindings/CommandInfo";
 import type { CommandOutcome } from "../bindings/CommandOutcome";
 import type { ConvertTarget } from "../bindings/ConvertTarget";
@@ -184,6 +185,17 @@ export const ipc = {
   /** a stroke of the keep or erase brush. `imageStroke` and `imageStrokeEnd` carry it on. */
   imageCutoutStrokeBegin: (document: string, layer: number, brush: CutoutBrush) =>
     invoke<null>("image_cutout_stroke_begin", { document, layer, brush }),
+  /** gets a layer ready for clicks on objects: the job looking at it, none when it is */
+  imageObjectsLook: (document: string, layer: number) =>
+    invoke<JobId | null>("image_objects_look", { document, layer }),
+  /** the object under the pointer, empty if there is none, null if the layer has to be
+   * looked at first */
+  imageObjectOutline: (document: string, layer: number, at: [number, number]) =>
+    invoke<[number, number][][] | null>("image_object_outline", { document, layer, at }),
+  imageObjectSelect: (document: string, layer: number, at: [number, number], mode: Combine) =>
+    invoke<null>("image_object_select", { document, layer, at, mode }),
+  imageCutoutObject: (document: string, layer: number, at: [number, number], keep: boolean) =>
+    invoke<null>("image_cutout_object", { document, layer, at, keep }),
   imagePreview: (document: string, request: PreviewRequest) =>
     invoke<null>("image_preview", { document, request }),
   imageOutline: (document: string, level: number) =>

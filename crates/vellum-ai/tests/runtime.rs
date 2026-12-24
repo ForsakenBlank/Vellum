@@ -3,16 +3,24 @@
 //! inside the `onnxruntime` python wheel. without it the tests pass with a note.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use ort::session::Session;
 use ort::value::Tensor;
+use vellum_ai::download::HttpFetcher;
 use vellum_ai::error::AiError;
 use vellum_ai::fallback::{self, Attempt, Tiling};
-use vellum_ai::objects::{Click, Embedding};
+use vellum_ai::objects::{Click, Embedding, LookedAt, ObjectPicker};
 use vellum_ai::provider::{AiProvider, Device};
+use vellum_ai::registry;
 use vellum_ai::runtime::Runtime;
+use vellum_ai::service::AiService;
+use vellum_ai::store::ModelStore;
 use vellum_ai::tensor::{to_interleaved, to_planar};
 use vellum_ai::tiles::{TilePlan, run_tiled};
+use vellum_core::events::EventBus;
+use vellum_core::jobs::{JobContext, JobLimits, JobQueue, JobSpec, JobState};
 
 fn model() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/double_plus_one.onnx")
@@ -136,13 +144,19 @@ fn finds_the_subject_through_a_real_session() {
     assert_eq!(stopped.err(), Some(AiError::Cancelled));
 }
 
-/// the real segment anything model, about 155 MB. set `VELLUM_SAM2_DIR` to a folder with
-/// its four files, such as `{data}/ai/models/sam2.1-tiny`, to run this.
+/// the real segment anything model, about 155 MB: set `VELLUM_SAM2_DIR` to a folder with
+/// its four files, such as `{data}/ai/models/sam2.1-tiny`, to run the tests that need it
+fn sam() -> Option<PathBuf> {
+    let dir = std::env::var_os("VELLUM_SAM2_DIR").map(PathBuf::from);
+    if dir.is_none() {
+        eprintln!("VELLUM_SAM2_DIR is not set, so the real click to select tests are skipped");
+    }
+    dir
+}
+
 #[test]
 fn picks_the_object_under_a_click() {
-    let Some(rt) = runtime() else { return };
-    let Some(dir) = std::env::var_os("VELLUM_SAM2_DIR").map(PathBuf::from) else {
-        eprintln!("VELLUM_SAM2_DIR is not set, so the real click to select test is skipped");
+    let (Some(rt), Some(dir)) = (runtime(), sam()) else {
         return;
     };
     // a red disc on the left and a blue box on the right, on grey
@@ -190,4 +204,61 @@ fn picks_the_object_under_a_click() {
     };
     let (disc, square) = (overlap([0.3, 0.5], &on_disc), overlap([0.7, 0.5], &on_box));
     assert!(disc > 0.95 && square > 0.95, "disc {disc}, box {square}");
+}
+
+/// the same model as the app uses it: installed in a models folder, looked at in a job
+#[test]
+fn the_service_looks_in_a_job_and_then_answers_clicks() {
+    let (Some(rt), Some(dir)) = (runtime(), sam()) else {
+        return;
+    };
+    let draw = |w: u32, h: u32| -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+                [if (x - 0.3).hypot(y - 0.5) < 0.15 {
+                    0.9
+                } else {
+                    0.2
+                }; 3]
+            })
+            .collect()
+    };
+    let home = tempfile::tempdir().unwrap();
+    let store = ModelStore::new(home.path());
+    let spec = registry::find("sam2.1-tiny").unwrap();
+    std::fs::create_dir_all(store.dir(spec)).unwrap();
+    for f in spec.files {
+        std::fs::copy(dir.join(f.name), store.file_path(spec, f)).unwrap();
+    }
+    store.mark_verified(spec).unwrap();
+    let bus = EventBus::new();
+    let jobs = JobQueue::new(JobLimits::default(), bus.clone());
+    let ai = AiService::new(
+        rt,
+        store,
+        Arc::new(HttpFetcher::new()),
+        jobs.clone(),
+        bus,
+        Arc::new(|| AiProvider::Cpu),
+        None,
+    );
+    let seen = Arc::new(OnceLock::new());
+    let (picker, out) = (ai.clone(), seen.clone());
+    let job = jobs.submit(JobSpec::cpu("Find objects"), move |ctx: &JobContext| {
+        let _ = out.set(picker.look(&draw, ctx)?);
+        Ok(serde_json::Value::Null)
+    });
+    let done = jobs.wait(job, Duration::from_secs(60)).unwrap();
+    assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+    let seen: &Arc<dyn LookedAt> = seen.get().unwrap();
+    let on_disc = [Click::keep([0.3, 0.5])];
+    assert!(seen.pick(&on_disc).unwrap().is_some());
+    assert_eq!(seen.pick(&[Click::keep([1.5, 0.5])]).unwrap(), None);
+    // deleting the model closes it, and says so to whoever still hovers
+    ai.delete(spec.id).unwrap();
+    assert!(matches!(
+        seen.pick(&on_disc),
+        Err(AiError::NotInstalled { .. })
+    ));
 }

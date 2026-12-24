@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  MousePointerClick,
   Brush,
   Eraser,
   Hand,
@@ -104,6 +105,12 @@ const entries: Entry[] = [
     command: "image.tool.wand",
     label: "Magic wand and quick selection",
     icon: (t) => (t.wand === "quick" ? SquareDashedMousePointer : Wand2),
+  },
+  {
+    tool: "smart",
+    command: "image.tool.smart_select",
+    label: "Smart select: point at an object and click to select it. Alt click takes away",
+    icon: () => MousePointerClick,
   },
   {
     tool: "crop",

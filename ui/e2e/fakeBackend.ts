@@ -1134,6 +1134,79 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
       fake.imageCommands.push({ kind: "image.cutout.set", params: next });
       return null;
     },
+    // a stand in for click to select: the job waits for the test, then every spot of the
+    // layer holds a square object 800 pixels wide
+    image_objects_look: (args) => {
+      const doc = findDoc(args.document);
+      const about = `${doc.id}:${String(args.layer)}`;
+      if (fake.looked.includes(about)) return null;
+      const running = fake.looking[about];
+      if (running !== undefined && jobs.get(running)?.state === "running") return running;
+      if (fake.noAi) throw new Error("The AI tools are off, so objects cannot be found.");
+      const id = nextJob++;
+      fake.looking[about] = id;
+      const job: Json = {
+        id,
+        title: "Find objects",
+        resource: "cpu",
+        priority: "normal",
+        state: "running",
+        progress: 0.5,
+        message: "Downloading Segment Anything 2.1 (tiny), only this once",
+        etaSecs: null,
+        elapsedSecs: 1,
+        attempt: 0,
+        maxRetries: 0,
+        background: false,
+        owner: doc.id,
+        subject: "Background",
+        error: null,
+        result: null,
+        createdAtMs: Date.now(),
+        revision: 0,
+      };
+      jobUpdate(job);
+      fake.pendingJobs.push(() => {
+        if (jobs.get(id)?.state !== "running") return;
+        fake.looked.push(about);
+        jobUpdate({ ...job, state: "completed", progress: 1, message: null });
+      });
+      return id;
+    },
+    image_object_outline: (args) => {
+      const about = `${findDoc(args.document).id}:${String(args.layer)}`;
+      if (!fake.looked.includes(about)) return null;
+      const [x, y] = args.at as [number, number];
+      fake.hovers.push([x, y]);
+      return [
+        [
+          [x - 400, y - 400],
+          [x + 400, y - 400],
+          [x + 400, y + 400],
+          [x - 400, y + 400],
+        ],
+      ];
+    },
+    image_object_select: (args) => {
+      const doc = findDoc(args.document);
+      const [x, y] = args.at as [number, number];
+      fake.objectClicks.push({ at: [x, y], mode: args.mode });
+      const image = structuredClone(doc.image) as Json;
+      image.selection = { file: "selection.bin", fill: 0 };
+      image.selectionBounds = { x: Math.round(x) - 400, y: Math.round(y) - 400, w: 800, h: 800 };
+      imageStep(doc, "Smart select", "image.select.object", image);
+      return null;
+    },
+    image_cutout_object: (args) => {
+      const doc = findDoc(args.document);
+      fake.objectClicks.push({ at: args.at, keep: args.keep });
+      const image = structuredClone(doc.image) as { layers: Json[] };
+      const mask = image.layers.find((l) => l.id === args.layer)?.mask as { cutout: Json };
+      mask.cutout.painted = true;
+      const name = args.keep ? "Keep object" : "Remove object";
+      imageStep(doc, name, "image.cutout.object", image);
+      return null;
+    },
     image_cutout_stroke_begin: (args) => {
       fake.strokes.push({
         settings: { ...(args.brush as Json), cutout: args.layer },
@@ -1300,7 +1373,7 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         const starting = record.kind === "image.cutout.start";
         if (starting) layer.mask = fakeCutout(0, 0);
         else (layer.mask as { cutout: Json }).cutout.painted = false;
-        imageStep(doc, starting ? "Cut out by hand" : "Clear brush strokes", record.kind, image);
+        imageStep(doc, starting ? "Cut out by hand" : "Clear touch ups", record.kind, image);
       } else if (record.kind === "image.adjustment.add") {
         const kind = typeof params.kind === "string" ? params.kind : "effect.curves";
         const title = titles.find(([id]) => id === kind)?.[1] ?? "Adjustment";
@@ -1923,6 +1996,15 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
     cutouts: [] as { layer: unknown; quality: unknown }[],
     /** makes the next searches find nothing */
     noSubject: false,
+    /** the layers click to select is ready for, as "document:layer", and jobs looking */
+    looked: [] as string[],
+    looking: {} as Record<string, number>,
+    /** where the window asked what is under the pointer */
+    hovers: [] as [number, number][],
+    /** the objects clicked, with how smart select or the cutout was to use them */
+    objectClicks: [] as Record<string, unknown>[],
+    /** makes looking at a layer fail, as without onnx runtime */
+    noAi: false,
     /** the saves and exports the window started: photoshop, layers, artboards, web */
     outputs: [] as Record<string, unknown>[],
     /** jobs waiting for the test to finish them */

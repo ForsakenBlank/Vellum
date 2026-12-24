@@ -9,6 +9,8 @@ interface CutoutOptions {
   /** the flat colour behind the subject in the colour view */
   viewColor: [number, number, number];
   keep: boolean;
+  /** paint with a brush, or click whole objects */
+  touch: "brush" | "objects";
   /** none until a brush size was picked, so the first one can suit the picture */
   size: number | null;
   hardness: number;
@@ -21,6 +23,7 @@ const defaults: CutoutOptions = {
   view: "overlay",
   viewColor: [0.1, 0.65, 0.35],
   keep: true,
+  touch: "brush",
   size: null,
   hardness: 0.8,
   quality: "best",
@@ -65,6 +68,7 @@ useCutout.subscribe((s) => {
     view: s.view,
     viewColor: s.viewColor,
     keep: s.keep,
+    touch: s.touch,
     size: s.size,
     hardness: s.hardness,
     quality: s.quality,

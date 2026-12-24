@@ -127,8 +127,8 @@ test.describe("remove background", () => {
     await expect.poll(() => strokesDone(page)).toBe(4);
     expect((await read(page, "strokes"))[3]?.settings.size).toBeGreaterThan(before);
 
-    await panel(page).getByRole("button", { name: "Clear brush strokes" }).click();
-    await expect(panel(page).getByRole("button", { name: "Clear brush strokes" })).toBeHidden();
+    await panel(page).getByRole("button", { name: "Clear touch ups" }).click();
+    await expect(panel(page).getByRole("button", { name: "Clear touch ups" })).toBeHidden();
   });
 
   test("the views change what the picture shows", async ({ page }) => {

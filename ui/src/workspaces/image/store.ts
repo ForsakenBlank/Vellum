@@ -18,6 +18,7 @@ export type ToolId =
   | "marquee"
   | "lasso"
   | "wand"
+  | "smart"
   | "eyedropper"
   | "brush"
   | "eraser"
@@ -124,6 +125,9 @@ export interface ToolState {
   pupil: number;
   darken: number;
   selectMode: Combine;
+  /** what a plain click of smart select does. it adds, since picking one thing after
+   * another is what the tool is for. */
+  smartMode: Combine;
   feather: number;
   antiAlias: boolean;
   tolerance: number;
@@ -220,6 +224,7 @@ export const defaultTools: ToolState = {
   pupil: 0.5,
   darken: 0.5,
   selectMode: "replace",
+  smartMode: "add",
   feather: 0,
   antiAlias: true,
   tolerance: 32,
