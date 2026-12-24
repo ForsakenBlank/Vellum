@@ -253,6 +253,30 @@ export function MenuBar() {
         <Item kind="image.text.missing_fonts" disabled={!isImage} />
       </Menu>
 
+      <Menu label="Select">
+        <Item kind="image.select.all" disabled={!isImage} />
+        <Item kind="image.select.deselect" disabled={!isImage} />
+        <Item kind="image.select.reselect" disabled={!isImage} />
+        <Item kind="image.select.invert" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.select.subject" disabled={!isImage} />
+        <Item kind="image.select.sky" disabled={!isImage} />
+        <Item kind="image.select.color_range" disabled={!isImage} />
+        <Separator />
+        <Sub label="Modify">
+          <Item kind="image.select.feather" disabled={!isImage} />
+          <Item kind="image.select.expand" disabled={!isImage} />
+          <Item kind="image.select.contract" disabled={!isImage} />
+          <Item kind="image.select.border" disabled={!isImage} />
+          <Item kind="image.select.smooth" disabled={!isImage} />
+        </Sub>
+        <Item kind="image.select.transform" disabled={!isImage} />
+        <Separator />
+        <Item kind="image.select.save" disabled={!isImage} />
+        <Item kind="image.select.load" disabled={!isImage} />
+        <Item kind="image.quick_mask" disabled={!isImage} />
+      </Menu>
+
       <Menu label="Filter">
         <Item kind="image.filter_gallery" disabled={!isImage} />
         <Item kind="image.camera_raw" disabled={!isImage} />

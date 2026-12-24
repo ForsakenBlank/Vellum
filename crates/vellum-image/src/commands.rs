@@ -1649,6 +1649,7 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<SelectWand>(&mut r, "Select");
     add::<SelectQuick>(&mut r, "Select");
     add::<crate::objects::SelectObject>(&mut r, "Select");
+    add::<crate::ai_select::SelectAi>(&mut r, "Select");
     add::<SelectRange>(&mut r, "Select");
     add::<SelectOp>(&mut r, "Select");
     add::<ModifySelection>(&mut r, "Select");

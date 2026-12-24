@@ -7,6 +7,7 @@
 //! see `ARCHITECTURE.md` section 25 for why it is shaped this way.
 
 pub mod adjustments;
+pub mod ai_select;
 pub mod canvas;
 pub mod commands;
 pub mod compose;
@@ -29,6 +30,7 @@ pub mod raster;
 pub mod retouch;
 pub mod selection;
 pub mod service;
+pub mod sky;
 pub mod smart;
 pub mod styles;
 pub mod text;

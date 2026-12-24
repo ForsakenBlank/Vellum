@@ -10,6 +10,7 @@ use vellum_core::command::CommandRecord;
 use vellum_core::documents::DocumentInfo;
 use vellum_core::jobs::JobId;
 use vellum_gpu::IRect;
+use vellum_image::ai_select::AiTarget;
 use vellum_image::cutout::{CutoutBrush, CutoutSettings};
 use vellum_image::document::LayerId;
 use vellum_image::export::ExportOptions;
@@ -104,6 +105,20 @@ pub async fn image_remove_background(
 ) -> IpcResult<JobId> {
     off_main(&state, move |images| {
         images.remove_background(&document, layer, quality)
+    })
+    .await
+}
+
+/// selects the subject or the sky of the picture, as a job
+#[tauri::command]
+pub async fn image_select_ai(
+    state: State<'_, AppState>,
+    document: String,
+    target: AiTarget,
+    quality: CutoutQuality,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.select_ai(&document, target, quality)
     })
     .await
 }

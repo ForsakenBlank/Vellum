@@ -482,9 +482,21 @@
     },
     {
       "category": "Select",
+      "description": "Select the sky, with AI.",
+      "kind": "image.select.sky",
+      "title": "Select sky"
+    },
+    {
+      "category": "Select",
       "description": "Round off jagged corners of the selection.",
       "kind": "image.select.smooth",
       "title": "Smooth selection"
+    },
+    {
+      "category": "Select",
+      "description": "Select the main thing in the picture, with AI.",
+      "kind": "image.select.subject",
+      "title": "Select subject"
     },
     {
       "category": "Select",

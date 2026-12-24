@@ -895,6 +895,7 @@ impl ImageService {
 pub mod batch;
 pub mod cutout;
 pub mod objects;
+pub mod select;
 pub mod tools;
 pub use tools::{FontPreview, NodeCatalogue};
 

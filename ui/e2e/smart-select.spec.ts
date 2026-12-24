@@ -171,3 +171,25 @@ test.describe("clicking objects in remove background", () => {
     await expect(panel.getByRole("button", { name: "Clear touch ups" })).toBeHidden();
   });
 });
+
+test.describe("select menu", () => {
+  test("selects the subject or the sky, and can be stopped", async ({ page }) => {
+    await newPicture(page);
+    const status = page.getByRole("status").filter({ hasText: "Select sky" });
+
+    await page.getByRole("menuitem", { name: "Select", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Select sky" }).click();
+    await expect(status).toBeVisible();
+    await finish(page);
+    await expect(status).toHaveCount(0);
+    await page.getByRole("tab", { name: "History" }).click();
+    const steps = page.getByRole("region", { name: "History" });
+    await expect(steps.getByText("Select sky")).toBeVisible();
+
+    await page.getByRole("menuitem", { name: "Select", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Select subject" }).click();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await finish(page);
+    await expect(steps.getByText("Select subject")).toHaveCount(0);
+  });
+});

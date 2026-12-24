@@ -21,6 +21,7 @@ import { CameraRawDialog } from "./adjust/CameraRawDialog";
 import { useCatalogue } from "./adjust/catalogue";
 import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { CutoutPanel } from "./cutout/CutoutPanel";
+import { AiSelectStatus } from "./AiSelectStatus";
 import { CutoutHints } from "./cutout/CutoutHints";
 import { canCutOut } from "./cutout/cutoutModel";
 import { useCutout } from "./cutout/cutoutStore";
@@ -654,6 +655,12 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       "image.select.invert": () => {
         run("image.select.op", { op: "invert" });
       },
+      "image.select.subject": () => {
+        ipc.imageSelectAi(id, "subject", useCutout.getState().quality).catch(fail);
+      },
+      "image.select.sky": () => {
+        ipc.imageSelectAi(id, "sky", useCutout.getState().quality).catch(fail);
+      },
       "image.select.feather": () => {
         setModify("feather");
       },
@@ -1096,6 +1103,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         </div>
         <div className="relative flex min-w-0 flex-1 flex-col p-2">
           <TextInput doc={id} fail={fail} />
+          <AiSelectStatus doc={id} fail={fail} />
           <GpuViewport
             document={id}
             title={doc.title}

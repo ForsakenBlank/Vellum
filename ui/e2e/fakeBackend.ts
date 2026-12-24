@@ -1203,6 +1203,42 @@ export function installFakeBackend({ fixture, catalogue, fileKinds, windowLabel 
         ],
       ];
     },
+    // select subject and sky run as a job the test finishes, then a selection appears
+    image_select_ai: (args) => {
+      const doc = findDoc(args.document);
+      const title = args.target === "sky" ? "Select sky" : "Select subject";
+      const id = nextJob++;
+      const job: Json = {
+        id,
+        title,
+        resource: "cpu",
+        priority: "normal",
+        state: "running",
+        progress: null,
+        message: "Reading the picture",
+        etaSecs: null,
+        elapsedSecs: 1,
+        attempt: 0,
+        maxRetries: 0,
+        background: false,
+        owner: doc.id,
+        subject: null,
+        error: null,
+        result: null,
+        revision: 0,
+      };
+      jobUpdate(job);
+      fake.pendingJobs.push(() => {
+        if (jobs.get(id)?.state !== "running") return;
+        const image = structuredClone(doc.image) as Json;
+        image.selection = { file: "selection.bin", fill: 0 };
+        image.selectionBounds = { x: 10, y: 10, w: 100, h: 100 };
+        imageStep(doc, title, "image.select.ai", image);
+        redraw(doc.id);
+        jobUpdate({ ...job, state: "completed", progress: 1, message: null });
+      });
+      return id;
+    },
     image_object_select: (args) => {
       const doc = findDoc(args.document);
       const [x, y] = args.at as [number, number];

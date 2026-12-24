@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import type { AiTarget } from "../bindings/AiTarget";
 import type { FontFamily } from "../bindings/FontFamily";
 import type { FontPreview } from "../bindings/FontPreview";
 import type { GoogleFont } from "../bindings/GoogleFont";
@@ -180,6 +181,9 @@ export const ipc = {
   /** finds the layer's subject and masks the rest, as a job */
   imageRemoveBackground: (document: string, layer: number | null, quality: CutoutQuality) =>
     invoke<JobId>("image_remove_background", { document, layer, quality }),
+  /** selects the subject or the sky of the picture, as a job */
+  imageSelectAi: (document: string, target: AiTarget, quality: CutoutQuality) =>
+    invoke<JobId>("image_select_ai", { document, target, quality }),
   /** the layers behind a batch result, opened to fix its mask */
   imageBatchFix: (job: number, window: string) =>
     invoke<DocumentInfo>("image_batch_fix", { job, window }),

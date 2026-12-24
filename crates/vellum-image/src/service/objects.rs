@@ -37,7 +37,7 @@ struct Looking {
 
 #[derive(Default)]
 pub(super) struct Looks {
-    picker: Option<Arc<dyn ObjectPicker>>,
+    pub(super) picker: Option<Arc<dyn ObjectPicker>>,
     /// the one used last is at the end
     ready: Vec<Look>,
     busy: Vec<Looking>,

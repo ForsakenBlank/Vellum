@@ -386,6 +386,12 @@ app_commands! {
     InvertSelection = "image.select.invert", "Select", "Invert selection",
         "Select everything that was not selected.",
         |ctx| { ui(ctx, "image.select.invert") }
+    SelectSubject = "image.select.subject", "Select", "Select subject",
+        "Select the main thing in the picture, with AI.",
+        |ctx| { ui(ctx, "image.select.subject") }
+    SelectSky = "image.select.sky", "Select", "Select sky",
+        "Select the sky, with AI.",
+        |ctx| { ui(ctx, "image.select.sky") }
     FeatherSelection = "image.select.feather", "Select", "Feather selection",
         "Soften the edge of the selection.",
         |ctx| { ui(ctx, "image.select.feather") }
