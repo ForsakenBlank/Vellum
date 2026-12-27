@@ -66,7 +66,7 @@ impl Timecode {
         let mut skipped = 0;
         if self.drop && rate.has_drop_frame() {
             let skip = dropped(rate);
-            if self.seconds == 0 && self.minutes % 10 != 0 {
+            if self.seconds == 0 && !self.minutes.is_multiple_of(10) {
                 frames = frames.max(skip);
             }
             skipped = skip * (minutes - minutes / 10);
