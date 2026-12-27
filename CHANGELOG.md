@@ -4,6 +4,16 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 7, step 7f: colourise, portrait blur, replace sky and copy text (2026-12-27)
+
+Added
+
+- Colourise, in the Image menu: colours a black and white photo with DDColor, or with bolder colours from DeOldify, on a new layer in Color mode. The photo's own light and detail stay, and a selection limits where the colour goes.
+- Portrait blur, in the Filter menu: blurs what is nearer or further than the focus, like a wide lens. It is a smart filter, so click the picture to move the focus and change the blur at any time, also by double clicking the filter later. A checkbox shows the depth map it works from.
+- Replace sky, in the Image menu: finds the sky, lets you paint the mask right, then puts a picture of your choice in its place on layers of its own and matches the colour of the ground to it. The new sky can be moved and scaled, and the colour match faded.
+- Copy text from image, in the Image menu: reads the text in the picture or the selection and shows it in a panel to fix up and copy. English, or French, German, Spanish and other Latin alphabet languages.
+- All of these run on this computer as jobs with progress and a Stop button. The models download on first use: DDColor 980 MB, DeOldify 255 MB, Depth Anything 99 MB, PP-OCR about 96 MB.
+
 ### Phase 7, step 7e: object remover, upscale and face restore (2026-12-24)
 
 Added

@@ -1325,3 +1325,62 @@ LaMa takes 512 by 512 pixels and nothing else, so the work is choosing what to s
 - YuNet looks at the whole picture at 640 pixels, so very small faces in a big group photo are missed. Crop to them first.
 - On a picture with nothing behind it, a repair makes half see through edges a little more solid, because it is a layer on top.
 - A recorded repair or upscale cannot replay on its own, because commands do not run models.
+
+## 31. Colourise, portrait blur, sky replacement and reading text
+
+Step 7f. Crates: `vellum-ai` (`colour.rs`, `lab.rs`, `depth.rs`, `ocr.rs`), `vellum-gpu` (`nodes/depth_blur.rs`), `vellum-image` (`colourise.rs`, `portrait.rs`, `sky_replace.rs`, `service/`). Window: `ui/src/workspaces/image/{portrait,sky,ocr}/`.
+
+```
+ picture ── grey 512 square ── DDColor or DeOldify ── a and b ── the photo's own lightness ── AddRepair: a Color layer
+ smart object pixels ── Depth Anything ── fit to edges ── kept on the object ── effect.depth_blur, a smart filter
+ select sky (7d), fixed as a quick mask ── picture ── curves layer + group (sky mask) holding a smart object
+ picture or selection ── PP-OCR finder ── boxes ── each line straightened ── PP-OCR reader ── text in the job result
+```
+
+### Colourise
+
+A fourth `Repair` (section 30), so it sees the active layer and what is under it and lands on a new layer. Only the model's colour is used: the answer is Lab a and b on a small square, stretched back and joined with each pixel's own lightness, and the layer's blend mode is Color, so later tone edits under it still show. A selection limits where the colour goes, while the model still sees the whole picture.
+
+### Portrait blur
+
+- **A smart filter.** `image.smart.depth_blur` turns a pixel layer into a smart object if needed and adds `effect.depth_blur` in one step. The depth map is grey, in the smart object's own pixels (`SmartObject.depth`), saved with the file, and placed by the same transform as the pixels, so moving or scaling the object keeps them lined up. Replacing the contents with a different size drops it, and the panel makes a new one.
+- **Not in the filter gallery,** because it means nothing without a depth map.
+- **Where the focus starts.** Otsu splits the depths into near and far. The focus is the middle of the near group and the sharp range is wide enough to take in nearly all of it. Starting on the nearest pixels instead left the heads of seated people soft.
+- **Blur weights.** A sample counts only if it would reach the pixel. What is behind or level reaches no further than the pixel's own blur, so a sharp subject gets no halo. What is in front reaches as far as its own blur and lies over the pixel by the share of the disc it covers, so a blurred foreground has a soft edge. 24 points look for such things, then 80 make the blur. Colour and depth are read from the same pixel, or the subject's colour leaks across the edge.
+- **Focus by clicking** is `image.smart.depth_focus`: it reads the depth under the point and stores it as a parameter, so rendering needs no lookup and the step undoes like any other.
+
+*Rejected: blurring the pixels once into a new layer.* Simpler, but the focus and amount could then never change.
+
+### Sky replacement
+
+`image.sky.replace` takes whatever is selected, so the sky can be found by Select sky and then fixed by hand before anything is made. It adds, above the active layer, a curves layer at 60 percent and a group masked to the sky holding the new sky as a smart object. The mask is on the group so the sky can be moved inside it while the edge stays put. The curves only need to suit the ground, because the group covers the old sky. Matching is ours (`sky_replace::gains`): per channel, the new sky's share of its own brightness over the old one's, kept within 1.4 either way, times the change in brightness raised to 0.35, as a middle point on each curve. The command reads the picture file itself when replayed, so it can be part of a macro, unlike the steps that run a model.
+
+### Reading text
+
+PP-OCRv5. The finder sees the picture at 1600 pixels at most. 2048 read the same words from a 12 megapixel page, took half as long again and needed 1.2 GB more memory. Its patches become boxes (smallest turned rectangle, grown by area over outline), each line is straightened to 48 pixels high and read, and lines at about the same height are joined into one row. With a selection, only the area around it is read and only lines centred in it are kept, which also gives the reader a closer look. Nothing in the document changes.
+
+### How long it takes
+
+`cargo run --release -p vellum-image --example smart_photo`, 12 megapixel photos, 4 shared cores of a cloud Xeon at 2.1 GHz, ONNX Runtime 1.29 on the processor, models already downloaded, session opening included. No graphics card was available, so there are no numbers for one.
+
+| | time |
+|---|---|
+| Colourise, DDColor | 6 s |
+| Colourise, bolder (DeOldify) | 3 s |
+| Portrait blur, depth and adding the filter | 2 s |
+| Drawing the blur at full size (48 pixel radius), as an export does | about 9 s |
+| Replace sky: finding it (Select sky) | 2.4 s |
+| Replace sky: swapping and matching | 0.5 s |
+| Read text, a page of seven lines | 9 s |
+
+The process peaked at 3.1 GB for the two colourisers in turn, 0.7 GB for portrait blur, 1.3 GB for the sky and 2.2 GB for reading text.
+
+### Known limits
+
+- Only the processor was tried. CUDA, DirectML and Core ML were not.
+- The colourisers choose colour at 512 (DeOldify 256) pixels, so colour can bleed a little over a fine edge.
+- Depth is a guess from one picture: glass, mirrors and thin wires can land at the wrong distance. The blur's radius does not follow Image size, like other smart filters.
+- The sharp range is around one depth, so two subjects at very different distances cannot both be sharp.
+- Select sky can take only part of a sky with a strong colour gradient (7d), which is what painting the mask is for.
+- Matching moves colour and brightness only, not the direction of the light or reflections in water.
+- The reader takes left to right Latin text. Handwriting and curved text read poorly, and very small print in a big photo needs a selection around it.

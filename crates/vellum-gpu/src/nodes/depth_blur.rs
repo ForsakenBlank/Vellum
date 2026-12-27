@@ -116,11 +116,12 @@ impl Setup {
                 reach = reach.max(other);
             }
         }
-        if reach < 0.5 {
+        if reach < 0.5 || at[3] <= 0.0 {
             return at;
         }
+        // premultiplied sums, so each sample counts by how much of it there is: the empty
+        // pixels past the edge of a photo would otherwise darken it
         let (mut back, mut front) = (at, [0.0; 4]);
-        let (mut back_all, mut front_all) = (1.0, 0.0);
         for i in 0..TAPS {
             let (q, dist) = spot(i, TAPS, reach);
             let dq = depth_at(q);
@@ -130,24 +131,24 @@ impl Setup {
             }
             let (cx, cy) = cell(q);
             let c = input.get_clamped(cx, cy);
-            let (sum, all) = if ahead {
-                (&mut front, &mut front_all)
-            } else {
-                (&mut back, &mut back_all)
-            };
+            let sum = if ahead { &mut front } else { &mut back };
             for k in 0..4 {
                 sum[k] += c[k] * w;
             }
-            *all += w;
         }
-        let cover = front_all / TAPS as f32;
+        let cover = front[3] / TAPS as f32;
+        // the colour is blurred, but the pixel is as see through as it was
         std::array::from_fn(|k| {
-            let behind = back[k] / back_all;
-            if front_all > 0.0 {
-                behind + (front[k] / front_all - behind) * cover
+            if k == 3 {
+                return at[3];
+            }
+            let behind = back[k] / back[3];
+            let colour = if front[3] > 0.0 {
+                behind + (front[k] / front[3] - behind) * cover
             } else {
                 behind
-            }
+            };
+            colour * at[3]
         })
     }
 }
@@ -182,11 +183,9 @@ fn kernel(p: vec2<i32>) -> vec4<f32> {
         let other = spread_at(dq);
         if (dq > d + 0.05 && other >= dist) { reach = max(reach, other); }
     }
-    if (reach < 0.5) { return at; }
+    if (reach < 0.5 || at.a <= 0.0) { return at; }
     var back = at;
     var front = vec4<f32>(0.0);
-    var back_all = 1.0;
-    var front_all = 0.0;
     for (var i = 0; i < 80; i = i + 1) {
         let dist = sqrt((f32(i) + 0.5) / 80.0) * reach;
         let th = f32(i) * 2.3999632;
@@ -198,17 +197,11 @@ fn kernel(p: vec2<i32>) -> vec4<f32> {
         let w = clamp(far - dist + 0.5, 0.0, 1.0);
         if (w <= 0.0) { continue; }
         let c = load0_clamped(vec2<i32>(floor(q)));
-        if (ahead) {
-            front = front + c * w;
-            front_all = front_all + w;
-        } else {
-            back = back + c * w;
-            back_all = back_all + w;
-        }
+        if (ahead) { front = front + c * w; } else { back = back + c * w; }
     }
-    let behind = back / back_all;
-    if (front_all <= 0.0) { return behind; }
-    return mix(behind, front / front_all, front_all / 80.0);
+    var colour = back.rgb / back.a;
+    if (front.a > 0.0) { colour = mix(colour, front.rgb / front.a, front.a / 80.0); }
+    return vec4<f32>(colour * at.a, at.a);
 }
 "#,
 };
@@ -347,6 +340,28 @@ mod tests {
         assert!(outside[0] > 0.1 && outside[0] < 0.6, "{outside:?}");
         // and far from it they are untouched
         assert_eq!(s.pixel(&image, &depth, 8, 32), image.get(8, 32));
+    }
+
+    #[test]
+    fn the_empty_pixels_past_a_photo_do_not_darken_its_edge() {
+        let rect = IRect::new(0, 0, 32, 32);
+        let image = CpuImage::from_fn(rect, |x, _| {
+            if x < 20 {
+                [0.8, 0.8, 0.8, 1.0]
+            } else {
+                [0.0; 4]
+            }
+        });
+        let depth = CpuImage::from_fn(rect, |_, _| [0.0, 0.0, 0.0, 1.0]);
+        let s = Setup {
+            radius: 8.0,
+            focus: 1.0,
+            half: 0.0,
+            view: false,
+        };
+        let edge = s.pixel(&image, &depth, 19, 16);
+        assert!((edge[0] - 0.8).abs() < 1e-5 && edge[3] == 1.0, "{edge:?}");
+        assert_eq!(s.pixel(&image, &depth, 25, 16), [0.0; 4]);
     }
 
     #[test]
