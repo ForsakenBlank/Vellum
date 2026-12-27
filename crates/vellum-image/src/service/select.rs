@@ -4,11 +4,14 @@ use std::sync::Arc;
 
 use vellum_ai::CutoutQuality;
 use vellum_core::jobs::{JobContext, JobError, JobId, JobSpec};
+use vellum_media::picture::{self, DecodeOptions};
 
 use super::ImageService;
 use crate::ai_select::{self, AiFound, AiTarget, SelectAi};
 use crate::document::ImageDocument;
+use crate::raster::Depth;
 use crate::selection::Combine;
+use crate::sky_replace::{ReplaceSky, SkyPicture, sky_raster};
 
 impl ImageService {
     /// selects the subject or the sky of the picture as it shows, in a job. the result
@@ -74,6 +77,52 @@ impl ImageService {
                 Ok(serde_json::json!({ "quiet": true }))
             },
         ))
+    }
+}
+
+impl ImageService {
+    /// swaps the selected sky for a picture file, in a job, on layers of its own
+    pub fn replace_sky(&self, id: &str, path: &std::path::Path) -> Result<JobId, String> {
+        let (depth, selected, loading) = self.read(id, |d| {
+            (d.depth, d.selection.is_some(), d.loading.is_some())
+        })?;
+        if loading {
+            return Err("The picture is still opening.".into());
+        }
+        if !selected {
+            return Err("Select the sky first, with Select sky or by hand.".into());
+        }
+        let me = self.clone();
+        let id = id.to_owned();
+        let path = path.to_path_buf();
+        Ok(self.app().jobs.submit(
+            JobSpec::cpu("Replace sky").owned_by(id.clone()),
+            move |ctx: &JobContext| -> Result<serde_json::Value, JobError> {
+                ctx.checkpoint()?;
+                ctx.set_message("Reading the sky picture");
+                let sky = me.read_sky(&path, depth)?;
+                ctx.checkpoint()?;
+                ctx.set_message("Matching the colours");
+                let edit = ReplaceSky {
+                    path: path.to_string_lossy().into_owned(),
+                    sky: Some(sky),
+                };
+                me.run_ahead(&id, edit).map_err(JobError::fatal)?;
+                Ok(serde_json::json!({ "quiet": true }))
+            },
+        ))
+    }
+
+    /// a picture file as a sky, turned the way its camera held it
+    fn read_sky(&self, path: &std::path::Path, depth: Depth) -> Result<SkyPicture, JobError> {
+        let mut pic = picture::decode(path, DecodeOptions::default(), self.inner.media.ffmpeg())
+            .map_err(|err| JobError::fatal(err.to_string()))?;
+        if pic.frames.is_empty() {
+            return Err(JobError::fatal("The sky picture has nothing in it."));
+        }
+        let image = pic.frames.swap_remove(0).image;
+        let (w, h) = image.dimensions();
+        Ok((sky_raster(w, h, image.as_raw(), depth), w, h))
     }
 }
 

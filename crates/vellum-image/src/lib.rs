@@ -37,6 +37,7 @@ pub mod retouch;
 pub mod selection;
 pub mod service;
 pub mod sky;
+pub mod sky_replace;
 pub mod smart;
 pub mod styles;
 pub mod text;
