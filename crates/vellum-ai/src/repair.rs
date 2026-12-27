@@ -11,6 +11,7 @@ use ts_rs::TS;
 use vellum_core::JobError;
 use vellum_core::jobs::JobContext;
 
+use crate::colour::{Chroma, Colouriser};
 use crate::error::AiError;
 use crate::fallback::{Attempt, Tiling};
 use crate::provider::Device;
@@ -18,7 +19,7 @@ use crate::registry::{self, Task};
 use crate::service::AiService;
 use crate::tensor::{to_interleaved, to_planar};
 use crate::tiles::{self, Rows, Tile, TilePlan};
-use crate::vision;
+use crate::vision::{self, DrawAt};
 
 /// the side of the square lama and gfpgan work on, in pixels
 pub const WINDOW: u32 = 512;
@@ -115,6 +116,14 @@ pub trait PhotoRepair: Send + Sync {
         progress: [f32; 2],
         ctx: &JobContext,
     ) -> Result<(), JobError>;
+
+    /// the colours of a black and white picture, which `draw` hands to the model
+    fn colourise(
+        &self,
+        which: Colouriser,
+        draw: DrawAt,
+        ctx: &JobContext,
+    ) -> Result<Chroma, JobError>;
 
     /// true if the work happens on a graphics card, so the job waits in the right queue
     fn on_gpu(&self) -> bool {
@@ -436,6 +445,15 @@ impl PhotoRepair for AiService {
             ctx.set_message(message);
         }
         Ok(())
+    }
+
+    fn colourise(
+        &self,
+        which: Colouriser,
+        draw: DrawAt,
+        ctx: &JobContext,
+    ) -> Result<Chroma, JobError> {
+        self.chroma(which, draw, ctx)
     }
 
     fn on_gpu(&self) -> bool {

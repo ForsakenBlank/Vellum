@@ -35,15 +35,20 @@ fn input_size(session: &Session, usual: u32) -> (u32, u32) {
     (side(3), side(2))
 }
 
-/// the whole picture, squeezed to the model's input size and in its colours
-pub(crate) fn input(session: &Session, draw: DrawAt, usual: u32) -> Result<Tensor<f32>, AiError> {
-    let (w, h) = input_size(session, usual);
-    let mut pixels = draw(w, h);
+/// rgb pixels in the colours the models expect
+pub(crate) fn normalise(pixels: &mut [f32]) {
     for p in pixels.as_chunks_mut::<3>().0 {
         for c in 0..3 {
             p[c] = (p[c] - MEAN[c]) / STD[c];
         }
     }
+}
+
+/// the whole picture, squeezed to the model's input size and in its colours
+pub(crate) fn input(session: &Session, draw: DrawAt, usual: u32) -> Result<Tensor<f32>, AiError> {
+    let (w, h) = input_size(session, usual);
+    let mut pixels = draw(w, h);
+    normalise(&mut pixels);
     let planes = to_planar(&pixels, w as usize, h as usize, 3);
     Tensor::from_array(([1usize, 3, h as usize, w as usize], planes))
         .map_err(|e| AiError::Inference(e.to_string()))
