@@ -2130,6 +2130,89 @@
       ]
     },
     {
+      "id": "effect.depth_blur",
+      "title": "Portrait blur",
+      "category": "effect",
+      "description": "Blurs what is nearer or further than the focus, like a wide lens.",
+      "inputs": [
+        {
+          "id": "image",
+          "label": "Image"
+        },
+        {
+          "id": "depth",
+          "label": "Depth"
+        }
+      ],
+      "params": [
+        {
+          "id": "radius",
+          "label": "Blur amount",
+          "kind": {
+            "type": "float",
+            "min": 0.0,
+            "max": 200.0,
+            "default": 20.0,
+            "step": 0.1,
+            "unit": "pixels"
+          },
+          "animatable": true,
+          "hidden": false
+        },
+        {
+          "id": "focus",
+          "label": "Focus distance",
+          "kind": {
+            "type": "float",
+            "min": 0.0,
+            "max": 100.0,
+            "default": 100.0,
+            "step": 1.0,
+            "unit": "percent"
+          },
+          "animatable": true,
+          "hidden": false
+        },
+        {
+          "id": "range",
+          "label": "Sharp range",
+          "kind": {
+            "type": "float",
+            "min": 0.0,
+            "max": 100.0,
+            "default": 10.0,
+            "step": 1.0,
+            "unit": "percent"
+          },
+          "animatable": true,
+          "hidden": false
+        },
+        {
+          "id": "point",
+          "label": "Focus point",
+          "kind": {
+            "type": "point",
+            "default": [
+              0.0,
+              0.0
+            ]
+          },
+          "animatable": true,
+          "hidden": true
+        },
+        {
+          "id": "view",
+          "label": "Show depth",
+          "kind": {
+            "type": "bool",
+            "default": false
+          },
+          "animatable": false,
+          "hidden": true
+        }
+      ]
+    },
+    {
       "id": "effect.displace",
       "title": "Displace",
       "category": "effect",

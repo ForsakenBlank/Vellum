@@ -215,6 +215,10 @@ export function MenuBar() {
         <Item kind="image.remove_object" disabled={!isImage} />
         <Item kind="image.restore_faces" disabled={!isImage} />
         <Item kind="image.reduce_noise" disabled={!isImage} />
+        <Item kind="image.colourise" disabled={!isImage} />
+        <Item kind="image.colourise_bold" disabled={!isImage} />
+        <Item kind="image.replace_sky" disabled={!isImage} />
+        <Item kind="image.read_text" disabled={!isImage} />
         <Item kind="image.upscale" disabled={!isImage} />
         <Separator />
         <Item kind="image.auto_tone" disabled={!isImage} />
@@ -283,6 +287,7 @@ export function MenuBar() {
 
       <Menu label="Filter">
         <Item kind="image.filter_gallery" disabled={!isImage} />
+        <Item kind="image.portrait_blur" disabled={!isImage} />
         <Item kind="image.camera_raw" disabled={!isImage} />
         <Item kind="image.liquify" disabled={!isImage} />
       </Menu>

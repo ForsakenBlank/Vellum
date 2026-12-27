@@ -145,6 +145,18 @@
       "title": "Swap colours"
     },
     {
+      "category": "Image",
+      "description": "Colour a black and white photo with AI, on a new layer.",
+      "kind": "image.colourise",
+      "title": "Colourise"
+    },
+    {
+      "category": "Image",
+      "description": "Colour a black and white photo with stronger colours and a smaller model.",
+      "kind": "image.colourise_bold",
+      "title": "Colourise, bolder"
+    },
+    {
       "category": "Edit",
       "description": "Fill the selection with what is around it.",
       "kind": "image.content_aware_fill",
@@ -367,6 +379,12 @@
       "title": "Place linked"
     },
     {
+      "category": "Filter",
+      "description": "Blur the background like a wide lens, and click to choose the focus.",
+      "kind": "image.portrait_blur",
+      "title": "Portrait blur"
+    },
+    {
       "category": "Image",
       "description": "Pin the layer and drag the pins to bend it.",
       "kind": "image.puppet_warp",
@@ -377,6 +395,12 @@
       "description": "Paint the selection with brushes, shown as a red overlay.",
       "kind": "image.quick_mask",
       "title": "Quick mask"
+    },
+    {
+      "category": "Image",
+      "description": "Read the text in the picture or the selection and copy it.",
+      "kind": "image.read_text",
+      "title": "Copy text from image"
     },
     {
       "category": "Image",
@@ -395,6 +419,12 @@
       "description": "Make what is selected or painted over disappear, on a new layer.",
       "kind": "image.remove_object",
       "title": "Remove object"
+    },
+    {
+      "category": "Image",
+      "description": "Find the sky, fix the mask, and put another sky in its place.",
+      "kind": "image.replace_sky",
+      "title": "Replace sky"
     },
     {
       "category": "Image",

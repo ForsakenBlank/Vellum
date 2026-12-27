@@ -5,6 +5,7 @@ import type { CutoutPreview } from "../../bindings/CutoutPreview";
 import type { DocumentInfo } from "../../bindings/DocumentInfo";
 import type { FilterPreview } from "../../bindings/FilterPreview";
 import type { ImageState } from "../../bindings/ImageState";
+import type { LayerState } from "../../bindings/LayerState";
 import type { PreviewRequest } from "../../bindings/PreviewRequest";
 import type { StylePreview } from "../../bindings/StylePreview";
 import { IconButton } from "../../components/Button";
@@ -24,6 +25,10 @@ import { PropertiesPanel } from "./adjust/PropertiesPanel";
 import { CutoutPanel } from "./cutout/CutoutPanel";
 import { runningAi } from "./aiJobs";
 import { AiStatus } from "./AiStatus";
+import { TextPanel } from "./ocr/TextPanel";
+import { blurOf, DEPTH_BLUR } from "./portrait/portraitModel";
+import { PortraitPanel } from "./portrait/PortraitPanel";
+import { SkyPanel } from "./sky/SkyPanel";
 import { CutoutHints } from "./cutout/CutoutHints";
 import { canCutOut } from "./cutout/cutoutModel";
 import { useCutout } from "./cutout/cutoutStore";
@@ -84,8 +89,15 @@ import {
 } from "./transformTool";
 
 type Pt = [number, number];
+/** the ai panels that take over the side panels */
+type AiPanel = { kind: "portrait"; layer: number } | { kind: "sky" } | { kind: "text" };
 type Dialogs =
   "canvas" | "image" | "upscale" | "export" | "web" | "layers" | "artboards" | "grid" | null;
+
+/** true for a layer portrait blur can work on: a photo, or a smart object holding one */
+function canBlur(layer: LayerState): boolean {
+  return !layer.group && !layer.adjustment && !layer.fillLayer && !layer.text && !layer.shape;
+}
 
 /** true if any text layer could not find its font when it was last drawn */
 function anyMissingFont(layers: ImageState["layers"]): boolean {
@@ -134,6 +146,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
   // the remove background mode, on a layer, and how it shows the picture
   const [cutout, setCutout] = useState<number | null>(null);
   const [cutoutPreview, setCutoutPreview] = useState<CutoutPreview | null>(null);
+  const [aiPanel, setAiPanel] = useState<AiPanel | null>(null);
   // the layer style dialog, on a layer, and what it shows on the canvas while it is open
   const [styleLayer, setStyleLayer] = useState<number | null>(null);
   const [stylePreview, setStylePreview] = useState<StylePreview | null>(null);
@@ -247,7 +260,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
 
   // the style panel narrows the picture, so fit it again once the layout has settled, both
   // when the panel opens and when it closes: the layer being styled must not hide behind it
-  const styleOpen = styleLayer !== null || cutout !== null;
+  const styleOpen = styleLayer !== null || cutout !== null || aiPanel !== null;
   useEffect(() => {
     const timer = window.setTimeout(() => {
       view?.fit();
@@ -330,9 +343,27 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       setWarpText(null);
       setFontBrowser(false);
       setMaskView(null);
+      setAiPanel(null);
       // a free transform in progress is applied first, like any other tool change
       void commitTransform(fail).then(() => {
         setCutout(layer);
+      });
+    },
+    [fail],
+  );
+
+  const openAi = useCallback(
+    (panel: AiPanel) => {
+      setGallery(null);
+      setCameraRaw(false);
+      setWarp(null);
+      setWarpText(null);
+      setFontBrowser(false);
+      setCutout(null);
+      setStyleLayer(null);
+      setMaskView(null);
+      void commitTransform(fail).then(() => {
+        setAiPanel(panel);
       });
     },
     [fail],
@@ -592,6 +623,29 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         }
         set({ tool: "remove" });
         info("Paint over what should go", "Or select it first, then use Remove object.");
+      },
+      "image.colourise": () => {
+        ipc.imageColourise(id, "natural").catch(fail);
+      },
+      "image.colourise_bold": () => {
+        ipc.imageColourise(id, "bold").catch(fail);
+      },
+      "image.portrait_blur": () => {
+        const layer = active();
+        if (!layer || !canBlur(layer)) {
+          info(
+            "Pick a layer with a photo",
+            "Portrait blur works on one photo. Pick a picture layer or smart object first.",
+          );
+          return;
+        }
+        openAi({ kind: "portrait", layer: layer.id });
+      },
+      "image.replace_sky": () => {
+        openAi({ kind: "sky" });
+      },
+      "image.read_text": () => {
+        openAi({ kind: "text" });
       },
       "image.restore_faces": () => {
         ipc.imageRestoreFaces(id).catch(fail);
@@ -945,7 +999,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         relink(id, layer.id).catch(fail);
       },
     });
-  }, [run, view, id, fail, openStyle, openCutout, doc.title]);
+  }, [run, view, id, fail, openStyle, openCutout, doc.title, openAi]);
 
   // the layers panel's style actions, on whichever layer was asked about
   const styleActions = useMemo<StyleActions>(
@@ -989,6 +1043,12 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     state.loading === null &&
     findLayer(state.layers, cutout) === undefined;
   if (cutout !== null && (cutoutGone || otherTakeover || styleLayer !== null)) setCutout(null);
+  const portraitGone =
+    aiPanel?.kind === "portrait" &&
+    state !== null &&
+    state.loading === null &&
+    findLayer(state.layers, aiPanel.layer) === undefined;
+  if (aiPanel !== null && (portraitGone || otherTakeover || styleLayer !== null)) setAiPanel(null);
 
   // what the layers panel asks for on a particular layer, whichever one is active
   const smartActions = useMemo<SmartActions>(
@@ -1010,6 +1070,12 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
       },
       filters: (layer, filter) => {
         setCameraRaw(false);
+        const found = stateRef.current && findLayer(stateRef.current.layers, layer);
+        const blur = found ? blurOf(found) : undefined;
+        if (blur?.id === filter && blur.kind === DEPTH_BLUR) {
+          openAi({ kind: "portrait", layer });
+          return;
+        }
         if (filter !== null) {
           setGallery({ layer, filter });
           return;
@@ -1023,7 +1089,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
           .catch(fail);
       },
     }),
-    [id, run, fail],
+    [id, run, fail, openAi],
   );
 
   // the gallery belongs to one layer: it closes when that layer goes, when the smart
@@ -1082,7 +1148,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     const snap = makeSnapper(env, moving);
     const shown = showAnts ? ants : [];
     const base =
-      (warp ?? cutout) !== null && warpTool
+      (warp !== null || cutout !== null || aiPanel?.kind === "portrait") && warpTool
         ? warpTool
         : transforming
           ? transformTool({ ants: shown, snap, fail, drawAnts })
@@ -1105,6 +1171,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
     lines,
     warp,
     cutout,
+    aiPanel,
     warpTool,
   ]);
 
@@ -1135,7 +1202,7 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
         </div>
         <div className="relative flex min-w-0 flex-1 flex-col p-2">
           <TextInput doc={id} fail={fail} />
-          <AiStatus doc={id} fail={fail} />
+          {aiPanel === null && <AiStatus doc={id} fail={fail} />}
           <GpuViewport
             document={id}
             title={doc.title}
@@ -1230,6 +1297,43 @@ export function ImageWorkspace({ doc }: { doc: DocumentInfo }) {
               />
             );
           })()
+        ) : aiPanel?.kind === "portrait" && !portraitGone ? (
+          (() => {
+            const layer = findLayer(state.layers, aiPanel.layer);
+            if (!layer) return null;
+            return (
+              <PortraitPanel
+                key={layer.id}
+                doc={id}
+                layer={layer}
+                view={view}
+                fail={fail}
+                onTool={setWarpTool}
+                onPreview={setFilterPreview}
+                onClose={() => {
+                  setAiPanel(null);
+                }}
+              />
+            );
+          })()
+        ) : aiPanel?.kind === "sky" ? (
+          <SkyPanel
+            doc={id}
+            state={state}
+            fail={fail}
+            onClose={() => {
+              setAiPanel(null);
+            }}
+          />
+        ) : aiPanel?.kind === "text" ? (
+          <TextPanel
+            doc={id}
+            selected={state.selection !== null}
+            fail={fail}
+            onClose={() => {
+              setAiPanel(null);
+            }}
+          />
         ) : styleLayer !== null && !styleGone && catalogue ? (
           (() => {
             const layer = findLayer(state.layers, styleLayer);

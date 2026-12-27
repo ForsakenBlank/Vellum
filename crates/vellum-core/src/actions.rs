@@ -635,6 +635,21 @@ app_commands! {
     ReduceNoise = "image.reduce_noise", "Image", "Reduce noise",
         "Clean up a grainy photo with AI, on a new layer.",
         |ctx| { ui(ctx, "image.reduce_noise") }
+    Colourise = "image.colourise", "Image", "Colourise",
+        "Colour a black and white photo with AI, on a new layer.",
+        |ctx| { ui(ctx, "image.colourise") }
+    ColouriseBold = "image.colourise_bold", "Image", "Colourise, bolder",
+        "Colour a black and white photo with stronger colours and a smaller model.",
+        |ctx| { ui(ctx, "image.colourise_bold") }
+    PortraitBlur = "image.portrait_blur", "Filter", "Portrait blur",
+        "Blur the background like a wide lens, and click to choose the focus.",
+        |ctx| { ui(ctx, "image.portrait_blur") }
+    ReplaceSky = "image.replace_sky", "Image", "Replace sky",
+        "Find the sky, fix the mask, and put another sky in its place.",
+        |ctx| { ui(ctx, "image.replace_sky") }
+    ReadText = "image.read_text", "Image", "Copy text from image",
+        "Read the text in the picture or the selection and copy it.",
+        |ctx| { ui(ctx, "image.read_text") }
     Adjustments = "image.adjustments", "Image", "Adjustments",
         "Add an adjustment layer: curves, levels, hue and saturation and more.",
         |ctx| { ui(ctx, "image.adjustments") }

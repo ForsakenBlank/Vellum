@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use tauri::State;
-use vellum_ai::{CutoutQuality, UpscaleModel};
+use vellum_ai::{Colouriser, CutoutQuality, OcrLanguage, UpscaleModel};
 use vellum_core::command::CommandRecord;
 use vellum_core::documents::DocumentInfo;
 use vellum_core::jobs::JobId;
@@ -155,6 +155,49 @@ pub async fn image_reduce_noise(state: State<'_, AppState>, document: String) ->
         images.repair(&document, Repair::ReduceNoise)
     })
     .await
+}
+
+/// colours a black and white picture on a new layer, as a job
+#[tauri::command]
+pub async fn image_colourise(
+    state: State<'_, AppState>,
+    document: String,
+    which: Colouriser,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| {
+        images.repair(&document, Repair::Colourise { which })
+    })
+    .await
+}
+
+/// adds a portrait blur smart filter to a layer, as a job that works out its depth
+#[tauri::command]
+pub async fn image_portrait_blur(
+    state: State<'_, AppState>,
+    document: String,
+    layer: Option<LayerId>,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| images.portrait_blur(&document, layer)).await
+}
+
+/// puts a picture in place of the selected sky, as a job
+#[tauri::command]
+pub async fn image_replace_sky(
+    state: State<'_, AppState>,
+    document: String,
+    path: PathBuf,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| images.replace_sky(&document, &path)).await
+}
+
+/// reads the text in the picture or the selection, as a job whose result is the text
+#[tauri::command]
+pub async fn image_read_text(
+    state: State<'_, AppState>,
+    document: String,
+    language: OcrLanguage,
+) -> IpcResult<JobId> {
+    off_main(&state, move |images| images.read_text(&document, language)).await
 }
 
 /// makes the whole picture two or four times bigger, as a job

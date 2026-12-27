@@ -1,6 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import type { AiTarget } from "../bindings/AiTarget";
+import type { Colouriser } from "../bindings/Colouriser";
+import type { OcrLanguage } from "../bindings/OcrLanguage";
 import type { RemoveMark } from "../bindings/RemoveMark";
 import type { UpscaleModel } from "../bindings/UpscaleModel";
 import type { FaceShape } from "../bindings/FaceShape";
@@ -192,6 +194,18 @@ export const ipc = {
     invoke<JobId>("image_remove_object", { document, marks }),
   imageRestoreFaces: (document: string) => invoke<JobId>("image_restore_faces", { document }),
   imageReduceNoise: (document: string) => invoke<JobId>("image_reduce_noise", { document }),
+  /** colours a black and white picture on a new layer, as a job */
+  imageColourise: (document: string, which: Colouriser) =>
+    invoke<JobId>("image_colourise", { document, which }),
+  /** adds a portrait blur smart filter, working out the depth first, as a job */
+  imagePortraitBlur: (document: string, layer: number | null) =>
+    invoke<JobId>("image_portrait_blur", { document, layer }),
+  /** puts a picture in place of the selected sky, as a job */
+  imageReplaceSky: (document: string, path: string) =>
+    invoke<JobId>("image_replace_sky", { document, path }),
+  /** reads the text of the picture or the selection; the job's result holds it */
+  imageReadText: (document: string, language: OcrLanguage) =>
+    invoke<JobId>("image_read_text", { document, language }),
   /** makes the picture two or four times bigger, as a job */
   imageUpscale: (document: string, by: number, model: UpscaleModel) =>
     invoke<JobId>("image_upscale", { document, by, model }),

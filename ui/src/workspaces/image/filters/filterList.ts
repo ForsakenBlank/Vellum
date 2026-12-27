@@ -107,6 +107,8 @@ export function entryById(catalogue: NodeCatalogue | null, id: string): FilterEn
 
 /** a filter's name for lists, falling back to its id when the catalogue has dropped it */
 export function filterTitle(catalogue: NodeCatalogue | null, id: string): string {
+  // portrait blur needs a depth map, so it is not one of the gallery's filters
+  if (id === "depth_blur") return "Portrait blur";
   return entryById(catalogue, id)?.title ?? id;
 }
 

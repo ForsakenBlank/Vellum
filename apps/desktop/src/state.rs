@@ -66,6 +66,8 @@ impl AppState {
         images.set_object_picker(Arc::new(ai.clone()));
         images.set_face_finder(Arc::new(ai.clone()));
         images.set_photo_repair(Arc::new(ai.clone()));
+        images.set_depth_finder(Arc::new(ai.clone()));
+        images.set_text_reader(Arc::new(ai.clone()));
         Ok(Self {
             services,
             media,

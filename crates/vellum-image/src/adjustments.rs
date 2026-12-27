@@ -580,7 +580,7 @@ pub fn histogram_of(rgba: &[u8]) -> Histogram {
         green: vec![0; 256],
         blue: vec![0; 256],
     };
-    for p in rgba.chunks_exact(4) {
+    for p in rgba.as_chunks::<4>().0 {
         if p[3] < 128 {
             continue;
         }
