@@ -84,7 +84,7 @@ export function TextPanel({
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
         <label className="flex items-center justify-between gap-2 text-xs">
-          Language
+          <span className="shrink-0">Language</span>
           <select
             aria-label="Language of the text"
             value={language}
@@ -99,7 +99,7 @@ export function TextPanel({
               }
               read(next);
             }}
-            className="h-6 rounded-md border border-line bg-raised px-1.5 text-xs"
+            className="h-6 min-w-0 flex-1 rounded-md border border-line bg-raised px-1.5 text-xs"
           >
             <option value="english">English</option>
             <option value="latin">French, German, Spanish and others</option>

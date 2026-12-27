@@ -38,7 +38,7 @@ export function SkyPanel({
   const [sent, setSent] = useState(false);
   const { start } = find;
 
-  // the tool and colours to give back on closing
+  // the tool, colours and brush to give back on closing
   const before = useRef(useImageTools.getState());
   const quickMask = state.quickMask;
   const masked = useRef(quickMask);
@@ -46,9 +46,9 @@ export function SkyPanel({
     masked.current = quickMask;
   }, [quickMask]);
   useEffect(() => {
-    const { tool, foreground, background, set } = { ...before.current };
+    const { tool, foreground, background, brush, set } = { ...before.current };
     return () => {
-      set({ tool, foreground, background });
+      set({ tool, foreground, background, brush });
       if (masked.current) ipc.imageCommand(doc, "image.quick_mask", { on: false }).catch(fail);
     };
   }, [doc, fail]);
@@ -68,6 +68,11 @@ export function SkyPanel({
     if (mode !== null) {
       const colour: [number, number, number] = mode === "in" ? [1, 1, 1] : [0, 0, 0];
       tools.set({ tool: "brush", foreground: colour });
+      // a small brush would take all day to paint a sky on a big photo
+      const size = Math.round(state.width / 30);
+      if (tools.brush.size < size / 2) {
+        tools.set({ brush: { ...tools.brush, size } });
+      }
     }
     if ((mode !== null) !== quickMask) {
       ipc.imageCommand(doc, "image.quick_mask", { on: mode !== null }).catch(fail);

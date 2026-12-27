@@ -182,7 +182,7 @@ export function PortraitPanel({
           />
           <Slide
             label="Focus"
-            value={numberOf(filter, "focus", 100)}
+            value={Math.round(numberOf(filter, "focus", 100))}
             min={0}
             max={100}
             unit="%"
