@@ -1365,15 +1365,19 @@ PP-OCRv5. The finder sees the picture at 1600 pixels at most. 2048 read the same
 
 | | time |
 |---|---|
-| Colourise, DDColor | 6 s |
-| Colourise, bolder (DeOldify) | 3 s |
+| Colourise, DDColor | 6 to 9 s |
+| Colourise, bolder (DeOldify) | 3 to 4 s |
 | Portrait blur, depth and adding the filter | 2 s |
-| Drawing the blur at full size (48 pixel radius), as an export does | about 9 s |
+| Drawing the blur at full size (48 pixel radius), as an export does | 9 to 10 s |
 | Replace sky: finding it (Select sky) | 2.4 s |
 | Replace sky: swapping and matching | 0.5 s |
 | Read text, a page of seven lines | 9 s |
 
 The process peaked at 3.1 GB for the two colourisers in turn, 0.7 GB for portrait blur, 1.3 GB for the sky and 2.2 GB for reading text.
+
+### Memory in the running app
+
+Found while trying every phase 7 tool in one sitting: Remove background and Select subject with BiRefNet peak between 9 and 11 GB of resident memory, and the app settles at about 2.5 GB afterwards (it does not keep growing over repeated runs). With seven documents and quick tools open on a 15 GB machine, a batch then had the system kill the app; crash recovery brought every document back, portrait blur and new sky included. The model alone peaks at 9.1 GB in Python (7.4 for Lite); turning off ONNX Runtime's memory arena only brings it to 7.8 and costs a fifth more time, so it was left on. Picking Lite or refusing to start when memory is short is a choice for later.
 
 ### Known limits
 

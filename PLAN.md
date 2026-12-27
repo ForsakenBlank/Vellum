@@ -56,7 +56,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 7c | Click to select (SAM 2) | Done | Opus 5.5 | high | 1% | 42.2% |
 | 7d | Batch background removal, AI selection extras | Done | Sonnet 5.5 | high | 0.8% | 43% |
 | 7e | Object remover, upscale, face restore | Done | Sonnet 5.5 | high | 1% | 44% |
-| 7f | Colourise, depth blur, sky replace, OCR | Not started | Sonnet 5.5 | high | 1% | 45% |
+| 7f | Colourise, depth blur, sky replace, OCR | Done | Sonnet 5.5 | high | 1% | 45% |
 | 8a | Timeline data model | Not started | Opus 5.5 | xhigh | 1.8% | 46.8% |
 | 8b | Playback engine | Not started | Opus 5.5 | xhigh | 2% | 48.8% |
 | 8c | Scrubbing, frame cache, proxies | Not started | Opus 5.5 | high | 1.5% | 50.3% |
@@ -1010,11 +1010,13 @@ all as jobs with progress and cancel. tests for tile overlap blending. measure e
 #### 7f: Colourise, depth blur, sky replace and OCR
 
 **Done when:**
-- [ ] Colourise black and white photos
-- [ ] Depth map with fake portrait blur
-- [ ] Sky replacement with colour matching
-- [ ] OCR to copy text out of an image
-- [ ] Phase 7 checked in the real app; all phase 7 boxes ticked
+- [x] Colourise black and white photos
+- [x] Depth map with fake portrait blur
+- [x] Sky replacement with colour matching
+- [x] OCR to copy text out of an image
+- [x] Phase 7 checked in the real app; all phase 7 boxes ticked
+
+Notes from 7f: colourise is a fourth `Repair`; portrait blur is a smart filter (`effect.depth_blur`) whose depth map lives on the smart object; sky replacement is one command (`image.sky.replace`) on whatever is selected, so the mask is fixed first as a quick mask; OCR returns its text as the job's result. On a 12 megapixel photo, 4 shared cloud cores, models downloaded: colourise 6 to 9 seconds (bolder 3 to 4), depth 2, drawing the blur at full size 9 to 10, find and replace a sky 3, read a page 9. No graphics card was available, so there are no numbers for one. Every phase 7 tool was run in the desktop app on Linux, batch upscale and batch remove background and both Stop buttons included. Running out of graphics card memory, and CUDA, DirectML and Core ML, are still untested. Two things for the phase review: Remove background with BiRefNet needs about 10 GB and got the app killed on a 15 GB machine with many documents open (crash recovery restored them), and Select sky takes only the top of a strongly graded sky. Replaying a recorded portrait blur, colourise or read text needs a model, so phase 16 must send those through `portrait_blur`, `repair` and `read_text`. See `ARCHITECTURE.md` section 31.
 
 **Model:** Sonnet 5.5 · **Effort:** high
 
