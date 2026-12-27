@@ -415,24 +415,34 @@ impl Builder<'_> {
         Some(self.blend(backdrop, dark, BlendMode::Normal, opacity, 1.0, None))
     }
 
+    /// a raster in a smart object's own pixels, put where its transform says
+    fn placed(
+        &mut self,
+        s: &crate::smart::SmartObject,
+        raster: &Raster,
+        (dx, dy): (i32, i32),
+    ) -> NodeId {
+        if s.is_identity_placement() {
+            let [.., e, f] = s.transform;
+            return self
+                .source(RasterSource::new(raster.clone()).shifted(e as i32 + dx, f as i32 + dy));
+        }
+        let src = self.source(RasterSource::new(raster.clone()));
+        let mut m = s.matrix();
+        m[2] += dx as f32;
+        m[5] += dy as f32;
+        self.g.add(
+            Node::of(nodes::TransformNode)
+                .param("matrix", m)
+                .input(0, src),
+        )
+    }
+
     /// a smart object: its pixels placed by its transform, then each smart filter, then
     /// the filter mask fading between the two
     fn smart(&mut self, id: LayerId, s: &crate::smart::SmartObject) -> NodeId {
         let (dx, dy) = self.shift(id);
-        let mut node = if s.is_identity_placement() {
-            let [.., e, f] = s.transform;
-            self.source(RasterSource::new(s.source.clone()).shifted(e as i32 + dx, f as i32 + dy))
-        } else {
-            let src = self.source(RasterSource::new(s.source.clone()));
-            let mut m = s.matrix();
-            m[2] += dx as f32;
-            m[5] += dy as f32;
-            self.g.add(
-                Node::of(nodes::TransformNode)
-                    .param("matrix", m)
-                    .input(0, src),
-            )
-        };
+        let mut node = self.placed(s, &s.source, (dx, dy));
         // a filter being edited shows even while hidden, with the dialog's settings
         let swap = self
             .preview
@@ -456,7 +466,14 @@ impl Builder<'_> {
             let Some(n) = crate::smart::filter_node(kind, params, area, canvas, registry()) else {
                 continue;
             };
-            let after = self.g.add(n.input(0, node));
+            let mut n = n.input(0, node);
+            if f.kind == crate::portrait::KIND
+                && let Some(depth) = &s.depth
+            {
+                let depth = self.placed(s, depth, (dx, dy));
+                n = n.input(1, depth);
+            }
+            let after = self.g.add(n);
             node = crate::smart::blend_filter(&mut self.g, node, after, f);
         }
         if let Some(mask) = &s.filter_mask {

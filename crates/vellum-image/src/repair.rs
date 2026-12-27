@@ -1,8 +1,10 @@
-//! repairs that ai models draw on a layer of their own: objects removed, faces restored
-//! and noise reduced. the photo itself is never changed, so a repair can be faded, masked
-//! or deleted like any other layer.
+//! repairs that ai models draw on a layer of their own: objects removed, faces restored,
+//! noise reduced and colour added. the photo itself is never changed, so a repair can be
+//! faded, masked or deleted like any other layer.
 
 use serde::{Deserialize, Serialize};
+use vellum_ai::Colouriser;
+use vellum_gpu::BlendMode;
 
 use crate::ai_select::look_stamp;
 use crate::commands::Edit;
@@ -23,6 +25,11 @@ pub enum Repair {
     },
     RestoreFaces,
     ReduceNoise,
+    /// colour for a black and white photo
+    Colourise {
+        #[serde(default)]
+        which: Colouriser,
+    },
 }
 
 impl Repair {
@@ -31,6 +38,7 @@ impl Repair {
             Self::RemoveObject { .. } => "Remove object",
             Self::RestoreFaces => "Restore faces",
             Self::ReduceNoise => "Reduce noise",
+            Self::Colourise { .. } => "Colourise",
         }
     }
 
@@ -39,6 +47,7 @@ impl Repair {
             Self::RemoveObject { .. } => "Removed object",
             Self::RestoreFaces => "Restored faces",
             Self::ReduceNoise => "Reduced noise",
+            Self::Colourise { .. } => "Colour",
         }
     }
 }
@@ -107,7 +116,7 @@ impl Edit for AddRepair {
     const KIND: &'static str = "image.repair.add";
     const TITLE: &'static str = "Repair with AI";
     const DESCRIPTION: &'static str =
-        "Remove an object, restore faces or reduce noise, on a new layer.";
+        "Remove an object, restore faces, reduce noise or colourise, on a new layer.";
 
     fn name(&self) -> String {
         self.repair.title().to_owned()
@@ -128,8 +137,11 @@ impl Edit for AddRepair {
         let id = doc.new_id();
         let name = doc.fresh_name(self.repair.layer_name());
         let mut layer = Layer::pixels(id, name, drawn.raster.clone());
-        if self.repair == Repair::ReduceNoise {
-            layer.opacity = NOISE_OPACITY;
+        match self.repair {
+            Repair::ReduceNoise => layer.opacity = NOISE_OPACITY,
+            // only the colour counts, so the photo's own light and grain stay
+            Repair::Colourise { .. } => layer.blend = BlendMode::Color,
+            _ => {}
         }
         if !doc.insert(place.parent, place.index, layer) {
             return Err("The group that layer was in is gone.".into());

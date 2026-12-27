@@ -5,4 +5,4 @@ import type { SmartFilter } from "./SmartFilter";
 /**
  * a smart object without its pixels
  */
-export type SmartState = { source: RasterRef, width: number, height: number, transform: [number, number, number, number, number, number], linked: string | null, filters: Array<SmartFilter>, filtersVisible: boolean, filterMask: RasterRef | null, nextFilter: number, };
+export type SmartState = { source: RasterRef, width: number, height: number, transform: [number, number, number, number, number, number], linked: string | null, filters: Array<SmartFilter>, filtersVisible: boolean, filterMask: RasterRef | null, depth: RasterRef | null, nextFilter: number, };

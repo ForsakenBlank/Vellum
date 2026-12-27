@@ -1685,6 +1685,8 @@ pub fn registry() -> CommandRegistry<ImageDocument> {
     add::<crate::layer_ops::AddFill>(&mut r, "Layers");
     add::<crate::layer_ops::SetFill>(&mut r, "Layers");
     add::<crate::layer_ops::ConvertToSmart>(&mut r, "Layers");
+    add::<crate::portrait::AddDepthBlur>(&mut r, "Filter");
+    add::<crate::portrait::FocusDepthBlur>(&mut r, "Filter");
     add::<crate::layer_ops::PlaceSmart>(&mut r, "File");
     add::<crate::layer_ops::ReplaceContents>(&mut r, "Layers");
     add::<crate::layer_ops::Rasterize>(&mut r, "Layers");

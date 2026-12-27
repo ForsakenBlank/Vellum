@@ -454,6 +454,10 @@ impl Edit for ReplaceContents {
         let sy = object.height as f32 / h as f32;
         let [a, b, c, d, e, f] = object.transform;
         object.transform = [a * sx, b * sx, c * sy, d * sy, e, f];
+        // the depth map is of the old pixels, and only still lines up at the same size
+        if (w, h) != (object.width, object.height) {
+            object.depth = None;
+        }
         object.source = source;
         object.width = w;
         object.height = h;

@@ -146,6 +146,10 @@ struct Inner {
     faces: Mutex<Option<face::FoundFaces>>,
     /// removes objects, upscales, restores faces and reduces noise
     repair: Mutex<Option<Arc<dyn vellum_ai::PhotoRepair>>>,
+    /// works out how far away things are, for portrait blur
+    depth: Mutex<Option<Arc<dyn vellum_ai::DepthFinder>>>,
+    /// reads the text in a picture
+    reader: Mutex<Option<Arc<dyn vellum_ai::TextReader>>>,
     /// open fixes of batch results, by their id: where saving them writes the result
     fixes: Mutex<HashMap<String, batch::FixLink>>,
 }
@@ -193,6 +197,8 @@ impl ImageService {
                 face_finder: Mutex::default(),
                 faces: Mutex::default(),
                 repair: Mutex::default(),
+                depth: Mutex::default(),
+                reader: Mutex::default(),
                 fixes: Mutex::default(),
             }),
         };
@@ -906,6 +912,8 @@ pub mod batch;
 pub mod cutout;
 pub mod face;
 pub mod objects;
+pub mod ocr;
+pub mod portrait;
 pub mod repair;
 pub mod select;
 pub mod tools;

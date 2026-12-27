@@ -50,6 +50,8 @@ pub struct SmartObject {
     pub filters_visible: bool,
     /// grey, in document coordinates; white shows the filters
     pub filter_mask: Option<Raster>,
+    /// how near each of the source's pixels is, grey, white nearest, for portrait blur
+    pub depth: Option<Raster>,
     pub next_filter: u32,
 }
 
@@ -64,6 +66,7 @@ impl SmartObject {
             filters: Vec::new(),
             filters_visible: true,
             filter_mask: None,
+            depth: None,
             next_filter: 1,
         }
     }

@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
-use vellum_ai::{Enlarge, FaceFinder, PhotoRepair, UpscaleModel};
+use vellum_ai::{Colouriser, Enlarge, FaceFinder, PhotoRepair, UpscaleModel};
 use vellum_core::jobs::{JobContext, JobError, JobId, JobSpec};
 use vellum_gpu::IRect;
 
 use super::ImageService;
 use super::face::draw_area;
 use crate::ai_select::{look_stamp, seen_in};
-use crate::cutout::from_view;
+use crate::colourise::{colour_at, recolour};
+use crate::cutout::{self, from_view};
 use crate::document::ImageDocument;
 use crate::raster::{Depth, Raster};
 use crate::removal::{self, Hole};
@@ -88,6 +89,7 @@ impl ImageService {
                     (Repair::RestoreFaces, Some(finder)) => work.restore_faces(finder.as_ref())?,
                     (Repair::RestoreFaces, None) => return Err(JobError::fatal(AI_OFF)),
                     (Repair::ReduceNoise, _) => work.reduce_noise()?,
+                    (Repair::Colourise { which }, _) => work.colourise(*which)?,
                 };
                 ctx.checkpoint()?;
                 let edit = AddRepair {
@@ -210,6 +212,42 @@ impl Work<'_> {
                 });
             }
         }
+        Ok(out)
+    }
+
+    /// the whole picture, or the selected part of it, with the model's colours
+    fn colourise(&self, which: Colouriser) -> Result<Raster, JobError> {
+        let canvas = self.seen.canvas();
+        let rect = self
+            .selection
+            .map_or(canvas, |s| s.content_bounds().intersect(&canvas));
+        if rect.is_empty() {
+            return Err(JobError::fatal("The selection is outside the picture."));
+        }
+        // the model sees the whole picture, which gives a part of it better colours
+        let pic = self.picture(canvas)?;
+        if pic.data.iter().all(|p| p[3] == 0) {
+            return Err(JobError::fatal(
+                "There is nothing to colour on this layer or under it.",
+            ));
+        }
+        let chroma = self
+            .models
+            .colourise(which, &|w, h| cutout::draw_at(&pic, w, h), self.ctx)?;
+        self.ctx.checkpoint()?;
+        self.ctx.set_message("Painting the colours in");
+        let mut out = Raster::rgba(self.seen.depth);
+        self.layer(&mut out, rect, |x, y| {
+            let [r, g, b, a] = pic.get(x, y);
+            let share = self.selection.map_or(1.0, |s| s.get(x, y, 0));
+            if a * share <= 0.0 {
+                return ([0.0; 3], 0.0);
+            }
+            let u = (x - canvas.x) as f32 + 0.5;
+            let v = (y - canvas.y) as f32 + 0.5;
+            let ab = colour_at(&chroma, u / canvas.w as f32, v / canvas.h as f32);
+            (recolour([r, g, b], ab), a * share)
+        });
         Ok(out)
     }
 

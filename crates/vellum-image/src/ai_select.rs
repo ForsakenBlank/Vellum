@@ -79,15 +79,22 @@ pub fn seen_in(doc: &ImageDocument, rect: IRect) -> Result<ColorBuf, String> {
     let mut whole = doc.clone();
     whole.quick_mask = false;
     let mut buf = crate::flatten::colors(&whole, rect)?;
-    if doc.depth == Depth::F32 {
-        for p in &mut buf.data {
-            for v in &mut p[..3] {
-                let e = cutout::to_view(f32::from(*v) / 65535.0, Depth::F32);
-                *v = (e.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
-            }
+    in_screen_values(&mut buf, doc.depth);
+    Ok(buf)
+}
+
+/// turns a document's own colour values into the ones a screen shows. only 32 bit
+/// documents differ, being linear light.
+pub fn in_screen_values(buf: &mut ColorBuf, depth: Depth) {
+    if depth != Depth::F32 {
+        return;
+    }
+    for p in &mut buf.data {
+        for v in &mut p[..3] {
+            let e = cutout::to_view(f32::from(*v) / 65535.0, Depth::F32);
+            *v = (e.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
         }
     }
-    Ok(buf)
 }
 
 /// a model's small mask of the whole picture, fitted to the picture's own edges

@@ -153,6 +153,8 @@ pub struct SmartState {
     #[serde(default)]
     pub filter_mask: Option<RasterRef>,
     #[serde(default)]
+    pub depth: Option<RasterRef>,
+    #[serde(default)]
     pub next_filter: u32,
 }
 
@@ -261,6 +263,10 @@ pub fn describe(doc: &ImageDocument) -> (ImageState, Vec<(String, Raster)>) {
                         .filter_mask
                         .as_ref()
                         .map(|m| add(format!("filter-mask-{}.bin", l.id.0), m)),
+                    depth: so
+                        .depth
+                        .as_ref()
+                        .map(|m| add(format!("depth-{}.bin", l.id.0), m)),
                     next_filter: so.next_filter,
                 });
                 (false, false, false, Vec::new(), None)
@@ -448,6 +454,11 @@ pub fn assemble(
                 filters_visible: so.filters_visible,
                 filter_mask: so
                     .filter_mask
+                    .as_ref()
+                    .map(|m| load(m, Channels::Gray))
+                    .transpose()?,
+                depth: so
+                    .depth
                     .as_ref()
                     .map(|m| load(m, Channels::Gray))
                     .transpose()?,

@@ -9,6 +9,7 @@
 pub mod adjustments;
 pub mod ai_select;
 pub mod canvas;
+pub mod colourise;
 pub mod commands;
 pub mod compose;
 pub mod cutout;
@@ -25,6 +26,7 @@ pub mod matte;
 pub mod objects;
 pub mod outputs;
 pub mod paint;
+pub mod portrait;
 pub mod psd;
 pub mod psd_write;
 pub mod raster;

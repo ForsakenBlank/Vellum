@@ -189,6 +189,7 @@ pub fn content_stamp(layer: &Layer) -> u64 {
             h.write_u8(u8::from(s.filters_visible));
             h.write(&serde_json::to_vec(&s.filters).unwrap_or_default());
             h.write_u64(s.filter_mask.as_ref().map_or(0, stamp));
+            h.write_u64(s.depth.as_ref().map_or(0, stamp));
             h.finish()
         }
         _ => 0,

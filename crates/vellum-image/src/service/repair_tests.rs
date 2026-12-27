@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use vellum_ai::repair::FACE_POINTS;
 use vellum_ai::tiles::{TilePlan, run_rows};
-use vellum_ai::{AiError, CropAt, Face, FaceRestorer, HoleFiller};
+use vellum_ai::{AiError, Chroma, Colouriser, CropAt, DrawAt, Face, FaceRestorer, HoleFiller};
 use vellum_core::app::{AppPaths, AppServices};
 use vellum_core::command::CommandRecord;
 use vellum_core::jobs::{JobSnapshot, JobState};
@@ -66,6 +66,16 @@ impl PhotoRepair for Fake {
         _: &'a JobContext,
     ) -> Result<Box<dyn FaceRestorer + 'a>, JobError> {
         Ok(Box::new(Checked))
+    }
+
+    fn colourise(&self, _: Colouriser, draw: DrawAt, _: &JobContext) -> Result<Chroma, JobError> {
+        draw(8, 8);
+        // everything is a warm orange
+        Ok(Chroma {
+            width: 1,
+            height: 1,
+            ab: vec![[30.0, 45.0]],
+        })
     }
 
     fn enlarge(
@@ -421,4 +431,37 @@ fn a_batch_upscales_each_file_beside_it() {
         assert_eq!(out.dimensions(), (200, 160));
         assert!(out.get_pixel(100, 80).0[0].abs_diff(200) < 6);
     }
+}
+
+#[test]
+fn colour_goes_on_a_layer_that_only_tints() {
+    for depth in [Depth::U8, Depth::F32] {
+        let d = desk(GREY, depth);
+        let before = d.shown(20, 20);
+        let done = d.repair(Repair::Colourise {
+            which: Colouriser::Natural,
+        });
+        assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+        let doc = d.doc();
+        let layer = &doc.layers[1];
+        assert_eq!(layer.name, "Colour 1");
+        assert_eq!(layer.blend, vellum_gpu::BlendMode::Color);
+        let [r, g, b, a] = d.shown(20, 20);
+        assert!(r > g && g > b && a > 0.99, "{r} {g} {b}");
+        // the photo itself is still grey, and one undo takes the colour away
+        assert!(d.app.documents.undo(&d.id).unwrap());
+        assert!(close(d.shown(20, 20), before));
+    }
+}
+
+#[test]
+fn only_the_selection_is_coloured() {
+    let d = desk(GREY, Depth::U8);
+    d.select([0, 0, 40, 40]);
+    let done = d.repair(Repair::Colourise {
+        which: Colouriser::Bold,
+    });
+    assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+    assert!(d.shown(20, 20)[0] > d.shown(20, 20)[2] + 0.1);
+    assert!(close(d.shown(100, 100), GREY));
 }
