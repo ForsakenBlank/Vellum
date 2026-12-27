@@ -18,8 +18,8 @@ use crate::portrait::{self, AddDepthBlur, DepthFound};
 use crate::selection::{ColorBuf, GrayBuf};
 use crate::smart::SmartObject;
 
-/// the focus starts on what is nearer than all but this share of the picture
-const SUBJECT: f32 = 0.05;
+/// the narrowest and widest sharp range a new blur starts with, in percent
+const RANGE: (f32, f32) = (20.0, 60.0);
 
 impl ImageService {
     /// gives the service the model that works out depth. without it portrait blur says
@@ -96,15 +96,16 @@ fn with_depth(
     let raster = fitted
         .to_raster(rect)
         .ok_or_else(|| JobError::fatal("The layer is empty."))?;
-    let (nearest, centre) = subject(&fitted);
+    let found = subject(&fitted);
     let mut params = BTreeMap::new();
     params.insert(
         "radius".into(),
         ParamValue::Float(portrait::usual_radius(rect.w, rect.h)),
     );
-    params.insert("focus".into(), ParamValue::Float(nearest * 100.0));
+    params.insert("focus".into(), ParamValue::Float(found.depth * 100.0));
+    params.insert("range".into(), ParamValue::Float(found.range));
     let [a, b, c, d, e, f] = object.transform;
-    let [u, v] = centre;
+    let [u, v] = found.centre;
     params.insert(
         "point".into(),
         ParamValue::Point([a * u + c * v + e, b * u + d * v + f]),
@@ -132,52 +133,118 @@ fn fit(map: &DepthMap, pic: &ColorBuf) -> GrayBuf {
     matte::refine(&stretched, pic, how)
 }
 
-/// the depth of the nearest thing that is more than a speck, and the middle of it
-fn subject(depth: &GrayBuf) -> (f32, [f32; 2]) {
+/// where the focus should start: on the subject, meaning the nearer of the two groups the
+/// picture's depths fall into
+#[derive(Debug, Clone, Copy)]
+struct Subject {
+    /// its middle depth, 0 to 1
+    depth: f32,
+    /// a sharp range that takes in nearly all of it, in percent
+    range: f32,
+    /// its middle, in the picture's pixels
+    centre: [f32; 2],
+}
+
+/// the level that best splits a histogram into a near group and a far one (otsu)
+fn split(counts: &[usize; 256]) -> usize {
+    let all: f64 = counts.iter().map(|&c| c as f64).sum();
+    let total: f64 = counts
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| i as f64 * c as f64)
+        .sum();
+    let (mut under, mut sum, mut best) = (0.0, 0.0, (0.0, 0));
+    for (i, &c) in counts.iter().enumerate() {
+        under += c as f64;
+        sum += i as f64 * c as f64;
+        let over = all - under;
+        if under == 0.0 || over == 0.0 {
+            continue;
+        }
+        let apart = sum / under - (total - sum) / over;
+        let score = under * over * apart * apart;
+        if score > best.0 {
+            best = (score, i + 1);
+        }
+    }
+    best.1
+}
+
+/// the level with `share` of the pixels from `from` up below it
+fn level_at(counts: &[usize; 256], from: usize, share: f32) -> f32 {
+    let near: usize = counts[from..].iter().sum();
+    let want = (near as f32 * share) as usize;
+    let mut seen = 0;
+    let found = (from..256).find(|&i| {
+        seen += counts[i];
+        seen > want
+    });
+    found.unwrap_or(255) as f32 / 255.0
+}
+
+fn subject(depth: &GrayBuf) -> Subject {
     let mut counts = [0usize; 256];
     for v in &depth.data {
-        counts[(v.clamp(0.0, 1.0) * 255.0) as usize] += 1;
+        counts[(v.clamp(0.0, 1.0) * 255.0).round() as usize] += 1;
     }
-    let want = (depth.data.len() as f32 * SUBJECT) as usize;
-    let mut seen = 0;
-    let level = (0..256)
-        .rev()
-        .find(|&i| {
-            seen += counts[i];
-            seen > want
-        })
-        .unwrap_or(0);
-    let nearest = level as f32 / 255.0;
+    let from = split(&counts).min(255);
+    let middle = level_at(&counts, from, 0.5);
+    let back = level_at(&counts, from, 0.03);
+    let range = ((middle - back) * 200.0 + 6.0)
+        .clamp(RANGE.0, RANGE.1)
+        .round();
+    let edge = (from as f32 - 0.5) / 255.0;
     let w = depth.rect.w.max(1) as usize;
     let (mut x, mut y, mut n) = (0.0, 0.0, 0.0);
     for (i, v) in depth.data.iter().enumerate() {
-        if *v >= nearest {
+        if *v >= edge {
             x += (i % w) as f64;
             y += (i / w) as f64;
             n += 1.0;
         }
     }
     let at = |sum: f64| (sum / f64::max(n, 1.0)) as f32 + 0.5;
-    (nearest, [at(x), at(y)])
+    Subject {
+        depth: middle,
+        range,
+        centre: [at(x), at(y)],
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_focus_starts_on_the_nearest_thing_that_is_not_a_speck() {
+    /// a far background with a subject a tenth of the picture or so, whose parts are not
+    /// all equally near
+    fn scene() -> GrayBuf {
         let mut depth = GrayBuf::new(IRect::new(0, 0, 100, 100));
-        depth.data.fill(0.2);
-        // one very near pixel, and a near square a tenth of the picture
+        depth.data.fill(0.1);
+        // one very near speck
         depth.data[0] = 1.0;
         for y in 40..70 {
             for x in 10..50 {
-                depth.data[y * 100 + x] = 0.8;
+                depth.data[y * 100 + x] = if y < 50 { 0.75 } else { 0.85 };
             }
         }
-        let (nearest, centre) = subject(&depth);
-        assert!((nearest - 0.8).abs() < 0.01, "{nearest}");
-        assert!((centre[0] - 30.0).abs() < 1.0 && (centre[1] - 55.0).abs() < 1.0);
+        depth
+    }
+
+    #[test]
+    fn the_focus_starts_on_the_subject_and_its_range_takes_all_of_it() {
+        let found = subject(&scene());
+        assert!((found.depth - 0.85).abs() < 0.01, "{found:?}");
+        // the farther part of the subject, 10 below the middle, is inside half the range
+        assert!(found.range / 2.0 >= 10.0, "{found:?}");
+        assert!((found.centre[0] - 30.0).abs() < 1.0 && (found.centre[1] - 55.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_flat_picture_still_has_a_focus() {
+        let mut depth = GrayBuf::new(IRect::new(0, 0, 10, 10));
+        depth.data.fill(0.5);
+        let found = subject(&depth);
+        assert!((found.depth - 0.5).abs() < 0.01, "{found:?}");
+        assert_eq!(found.range, RANGE.0);
     }
 }

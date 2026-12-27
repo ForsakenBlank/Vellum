@@ -21,7 +21,7 @@ use crate::tensor::to_planar;
 use crate::vision::{self, DrawAt};
 
 /// the longest side the finder looks at. small print in a big photo needs the room.
-const LONG: u32 = 2048;
+const LONG: u32 = 1600;
 /// the finder takes sides that divide by this
 const STEP: u32 = 32;
 /// how much of a text line a cell has to be, to count
