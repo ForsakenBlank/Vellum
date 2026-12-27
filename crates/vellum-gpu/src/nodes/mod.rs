@@ -16,6 +16,7 @@ pub mod blur;
 pub mod camera_raw;
 pub mod color_convert;
 pub mod colorfn;
+pub mod depth_blur;
 pub mod detail;
 pub mod distort;
 pub mod gaussian_blur;
@@ -36,6 +37,7 @@ pub mod transform;
 
 pub use blend::BlendNode;
 pub use color_convert::{ColorConvertNode, LutNode};
+pub use depth_blur::DepthBlur;
 pub use gaussian_blur::GaussianBlur;
 pub use gradient::GradientNode;
 pub use hue_saturation::HueSaturation;
@@ -84,6 +86,7 @@ pub fn register_builtins(r: &mut NodeRegistry) {
     r.register(blur::LensBlur);
     r.register(blur::FocusBlur);
     r.register(blur::SurfaceBlur);
+    r.register(depth_blur::DepthBlur);
     r.register(detail::smart_sharpen());
     r.register(detail::high_pass());
     r.register(detail::reduce_noise());

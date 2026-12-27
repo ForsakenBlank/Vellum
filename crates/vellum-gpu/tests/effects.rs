@@ -396,6 +396,11 @@ fn filter_cases() -> Vec<(&'static str, &'static str, Params)> {
             vec![("radius", f(4.0)), ("threshold", f(40.0))],
         ),
         (
+            "depth_blur",
+            "effect.depth_blur",
+            vec![("radius", f(6.0)), ("focus", f(90.0)), ("range", f(10.0))],
+        ),
+        (
             "sharpen",
             "effect.sharpen",
             vec![("amount", f(150.0)), ("radius", f(1.5))],
@@ -554,6 +559,17 @@ fn scene(id: &str, params: &Params) -> (Graph, NodeId) {
     }
     if !node.inputs.is_empty() {
         node.inputs[0] = Some(pic);
+    }
+    if id == "effect.depth_blur" {
+        // the disc is near, the rest runs away towards the top
+        let depth = g.add(Node::of(vellum_gpu::nodes::ImageNode).source(Arc::new(
+            ProceduralSource::new(W, H, |x, y| {
+                let near = (x - 34.0).hypot(y - 38.0) < 20.0;
+                let v = if near { 0.9 } else { y / H as f32 * 0.6 };
+                [v, v, v, 1.0]
+            }),
+        )));
+        node.inputs[1] = Some(depth);
     }
     let top = g.add(node);
     (g, top)
