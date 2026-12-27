@@ -16,6 +16,7 @@ vellum-export = { path = "crates/vellum-export" }
 vellum-gpu = { path = "crates/vellum-gpu" }
 vellum-image = { path = "crates/vellum-image" }
 vellum-ai = { path = "crates/vellum-ai" }
+vellum-timeline = { path = "crates/vellum-timeline" }
 
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
