@@ -508,6 +508,13 @@ impl<T: 'static> History<T> {
         self.sealed = true;
     }
 
+    /// records that the state at `node` is what is on disk, for a save that finished after
+    /// more edits were made. a step that is gone by now leaves the document unsaved.
+    pub fn mark_saved_at(&mut self, node: NodeId) {
+        self.saved = self.nodes.contains_key(&node).then_some(node);
+        self.sealed |= node == self.current;
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.saved != Some(self.current)
     }

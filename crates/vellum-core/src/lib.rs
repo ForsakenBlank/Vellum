@@ -7,6 +7,7 @@
 //! - [`events`]: the typed event bus that also feeds the ui
 //! - [`settings`]: versioned json settings with migrations
 //! - [`jobs`]: the job queue that runs all slow work
+//! - [`bundle`]: the `.vellum` container projects are saved in
 //! - [`ui`]: small types shared with the ui
 //!
 //! see `ARCHITECTURE.md` in the repo root for why things are shaped the way they are.
@@ -14,6 +15,7 @@
 pub mod actions;
 pub mod app;
 pub mod batch_rename;
+pub mod bundle;
 pub mod command;
 pub mod documents;
 pub mod events;

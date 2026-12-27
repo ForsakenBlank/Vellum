@@ -1,4 +1,5 @@
 //! every command: what it does, what it refuses, and that undo puts everything back.
+#![allow(clippy::unwrap_used)] // a failure while setting up is a failed test
 
 mod support;
 

@@ -9,6 +9,7 @@ use vellum_core::ui::UiReady;
 use vellum_export::service::QuickTools;
 use vellum_image::service::{DisplayFn, ImageService};
 use vellum_media::MediaService;
+use vellum_timeline::service::TimelineService;
 
 use crate::bridge::TauriSink;
 use crate::render::Renderer;
@@ -21,6 +22,7 @@ pub struct AppState {
     pub renderer: Renderer,
     pub images: ImageService,
     pub ai: AiService,
+    pub timeline: TimelineService,
     pub settings_path: PathBuf,
     next_window: AtomicU64,
 }
@@ -68,6 +70,7 @@ impl AppState {
         images.set_photo_repair(Arc::new(ai.clone()));
         images.set_depth_finder(Arc::new(ai.clone()));
         images.set_text_reader(Arc::new(ai.clone()));
+        let timeline = TimelineService::start(&services);
         Ok(Self {
             services,
             media,
@@ -75,6 +78,7 @@ impl AppState {
             renderer,
             images,
             ai,
+            timeline,
             settings_path,
             next_window: AtomicU64::new(1),
         })

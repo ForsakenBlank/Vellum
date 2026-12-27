@@ -1,5 +1,6 @@
 //! the rules every project keeps: each one is really checked, and no run of edits, however
 //! odd, can break one.
+#![allow(clippy::unwrap_used)] // a failure while setting up is a failed test
 
 mod support;
 

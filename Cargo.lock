@@ -6224,6 +6224,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "ts-rs",
+ "zip",
 ]
 
 [[package]]
@@ -6246,6 +6247,7 @@ dependencies = [
  "vellum-gpu",
  "vellum-image",
  "vellum-media",
+ "vellum-timeline",
 ]
 
 [[package]]
@@ -6314,7 +6316,6 @@ dependencies = [
  "vellum-export",
  "vellum-gpu",
  "vellum-media",
- "zip",
 ]
 
 [[package]]

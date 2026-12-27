@@ -109,8 +109,8 @@ pub const FILE_KINDS: &[FileKindInfo] = &[
     FileKindInfo {
         kind: FileKind::Project,
         label: "project",
-        // image projects are the only kind so far; timeline projects (phase 8) will read
-        // the type from the project's manifest
+        // where projects go unless their manifest names a kind another workspace has asked
+        // for (see `AppServices::set_project_opener`)
         workspace: Workspace::Image,
         extensions: &["vellum"],
     },

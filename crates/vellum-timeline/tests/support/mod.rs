@@ -1,5 +1,6 @@
 //! a project driven the way the app drives it: command records through a real history.
-#![allow(dead_code)]
+#![allow(dead_code)] // each test file uses its own part of this
+#![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
 

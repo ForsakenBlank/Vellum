@@ -26,6 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 tempfile = "3"
+zip = { version = "4", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

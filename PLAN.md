@@ -57,7 +57,7 @@ Fable 5.2 is no longer available, so every remaining step uses Opus 5.5 or Sonne
 | 7d | Batch background removal, AI selection extras | Done | Sonnet 5.5 | high | 0.8% | 43% |
 | 7e | Object remover, upscale, face restore | Done | Sonnet 5.5 | high | 1% | 44% |
 | 7f | Colourise, depth blur, sky replace, OCR | Done | Sonnet 5.5 | high | 1% | 45% |
-| 8a | Timeline data model | Not started | Opus 5.5 | xhigh | 1.8% | 46.8% |
+| 8a | Timeline data model | Done | Opus 5.5 | xhigh | 1.8% | 46.8% |
 | 8b | Playback engine | Not started | Opus 5.5 | xhigh | 2% | 48.8% |
 | 8c | Scrubbing, frame cache, proxies | Not started | Opus 5.5 | high | 1.5% | 50.3% |
 | 8d | Media pool and source monitor | Not started | Sonnet 5.5 | high | 1% | 51.3% |
@@ -1041,10 +1041,12 @@ tests where the maths is ours (blur weights, colour matching).
 #### 8a: Timeline data model
 
 **Done when:**
-- [ ] Projects, sequences, tracks, clips, nested sequences, adjustment layers, transitions and effect stacks
-- [ ] A keyframe system with bezier easing that any parameter can use
-- [ ] Rational time maths that is frame and sample exact, with tests
-- [ ] Every change is a vellum-core command; projects save and load
+- [x] Projects, sequences, tracks, clips, nested sequences, adjustment layers, transitions and effect stacks
+- [x] A keyframe system with bezier easing that any parameter can use
+- [x] Rational time maths that is frame and sample exact, with tests
+- [x] Every change is a vellum-core command; projects save and load
+
+Notes from 8a: time is a whole number of ticks of 1/705,600,000 second rather than a fraction per value, so it is exact in the window's JavaScript too. A clip has a clock of its own that keyframes sit on, which makes trims and splits exact at any speed. Drags must be drawn by the window and sent as one command at the end, because moving a clip clears what it lands on. Playback should work from a `Project::clone`, which costs next to nothing. `.vellum` files are read and written in one place now (`vellum-core/src/bundle.rs`) and open in the workspace their manifest names. Nothing in the window makes a timeline yet: 8b has to add that (`TimelineService::new_project` is ready). Phase 7 had not been reviewed when this step started, so it was built on step 7f's branch. See `ARCHITECTURE.md` section 32.
 
 **Model:** Opus 5.5 · **Effort:** xhigh
 

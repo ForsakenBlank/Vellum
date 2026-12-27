@@ -1,5 +1,6 @@
 //! a clip's own clock: which moment of its source it shows, checked against the exact
 //! fractions, a tick either side of every source frame edge.
+#![allow(clippy::unwrap_used)] // a failure while setting up is a failed test
 
 use vellum_timeline::*;
 

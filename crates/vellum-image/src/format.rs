@@ -27,6 +27,7 @@ use flate2::write::DeflateEncoder;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use vellum_core::bundle::{Bundle, BundleWriter};
 use vellum_core::documents::{DocumentError, DocumentModel, StateFile};
 use vellum_gpu::{BlendMode, IRect};
 
@@ -828,92 +829,35 @@ impl DocumentModel for ImageDocument {
     }
 }
 
-/// writes a `.vellum` file, to a temporary name first so a failed save never damages the
-/// file that was there. `thumbnail` is a png.
+/// writes a `.vellum` file. `thumbnail` is a png.
 pub fn save(doc: &ImageDocument, path: &Path, thumbnail: Option<Vec<u8>>) -> Result<(), String> {
     let (state, rasters) = describe(doc);
-    let fail = |e: &dyn std::fmt::Display| format!("{} could not be saved: {e}", path.display());
-    let partial = path.with_extension("vellum-part");
-    let written = (|| -> Result<(), String> {
-        let file = std::fs::File::create(&partial).map_err(|e| fail(&e))?;
-        let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
-        let stored = |big: bool| {
-            zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored)
-                .large_file(big)
-        };
-        let manifest = serde_json::to_vec_pretty(&state).map_err(|e| fail(&e))?;
-        zip.start_file("manifest.json", stored(false))
-            .map_err(|e| fail(&e))?;
-        zip.write_all(&manifest).map_err(|e| fail(&e))?;
-        for (name, raster) in &rasters {
-            let mut bytes = Vec::new();
-            write_raster(raster, &mut bytes).map_err(|e| fail(&e))?;
-            zip.start_file(
-                format!("pixels/{name}"),
-                stored(bytes.len() as u64 >= u64::from(u32::MAX)),
-            )
-            .map_err(|e| fail(&e))?;
-            zip.write_all(&bytes).map_err(|e| fail(&e))?;
-        }
-        if let Some(icc) = &doc.color.icc {
-            zip.start_file("profile.icc", stored(false))
-                .map_err(|e| fail(&e))?;
-            zip.write_all(icc).map_err(|e| fail(&e))?;
-        }
-        if let Some(png) = thumbnail {
-            zip.start_file("thumbnail.png", stored(false))
-                .map_err(|e| fail(&e))?;
-            zip.write_all(&png).map_err(|e| fail(&e))?;
-        }
-        let out = zip.finish().map_err(|e| fail(&e))?;
-        let file = out.into_inner().map_err(|e| fail(&e.error()))?;
-        file.sync_all().map_err(|e| fail(&e))?;
-        Ok(())
-    })();
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err);
+    let mut file = BundleWriter::create(path)?;
+    file.add_manifest(&state)?;
+    for (name, raster) in &rasters {
+        let mut bytes = Vec::new();
+        write_raster(raster, &mut bytes)
+            .map_err(|e| format!("{} could not be saved: {e}", path.display()))?;
+        file.add(&format!("pixels/{name}"), &bytes)?;
     }
-    std::fs::rename(&partial, path).map_err(|e| fail(&e))
+    if let Some(icc) = &doc.color.icc {
+        file.add("profile.icc", icc)?;
+    }
+    if let Some(png) = thumbnail {
+        file.add("thumbnail.png", &png)?;
+    }
+    file.finish()
 }
 
 /// opens a `.vellum` file, or a folder unzipped from one
 pub fn open(path: &Path) -> Result<ImageDocument, String> {
-    let fail = |e: &dyn std::fmt::Display| format!("{} could not be opened: {e}", path.display());
-    if path.is_dir() {
-        let manifest = std::fs::read(path.join("manifest.json")).map_err(|e| fail(&e))?;
-        let state: ImageState = serde_json::from_slice(&manifest).map_err(|e| fail(&e))?;
-        let read = |name: &str| {
-            let p = if name == "profile.icc" {
-                path.join(name)
-            } else {
-                path.join("pixels").join(name)
-            };
-            std::fs::read(p)
-        };
-        return assemble(state, &read);
-    }
-    let file = std::fs::File::open(path).map_err(|e| fail(&e))?;
-    let archive = parking_lot::Mutex::new(
-        zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?,
-    );
-    let entry = |name: &str| -> std::io::Result<Vec<u8>> {
-        let mut zip = archive.lock();
-        let mut f = zip
-            .by_name(name)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e.to_string()))?;
-        let mut out = Vec::new();
-        f.read_to_end(&mut out)?;
-        Ok(out)
-    };
-    let manifest = entry("manifest.json").map_err(|e| fail(&e))?;
-    let state: ImageState = serde_json::from_slice(&manifest).map_err(|e| fail(&e))?;
+    let file = Bundle::open(path)?;
+    let state: ImageState = file.manifest()?;
     let read = |name: &str| {
         if name == "profile.icc" {
-            entry(name)
+            file.read(name)
         } else {
-            entry(&format!("pixels/{name}"))
+            file.read(&format!("pixels/{name}"))
         }
     };
     assemble(state, &read)

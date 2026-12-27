@@ -34,8 +34,10 @@ Every section ends with the alternatives that were considered and why they lost,
  crates/vellum-ai/            AiService: onnx runtime, the model registry and
                               downloads, tiling and memory fallback (section 26)
 
- crates/vellum-timeline, -audio,
-        -capture, -vector, -automation   (stubs until their phase)
+ crates/vellum-timeline/      TimelineService: projects, sequences, clips, keyframes and
+                              every edit to them (section 32)
+
+ crates/vellum-audio, -capture, -vector, -automation   (stubs until their phase)
 ```
 
 Rules that keep this healthy:
@@ -355,7 +357,7 @@ File: `crates/vellum-core/src/shortcuts.rs`.
 
 File: `crates/vellum-core/src/files.rs`.
 
-`FILE_KINDS` maps extensions to a `FileKind` (image, camera raw, GIF, video, audio, vector, PDF, project) and each kind to the workspace that opens it. A Rust test writes the same table to `ui/src/bindings/fileKinds.json`, so the drop overlay in the window and `open_files` (and later the CLI) always agree. GIFs open in the video workspace because the GIF tools work on frames over time; PDFs open with vector tools; `.vellum` projects open in the image editor, the only kind of project so far; timeline projects (phase 8) will read the kind from the project's manifest.
+`FILE_KINDS` maps extensions to a `FileKind` (image, camera raw, GIF, video, audio, vector, PDF, project) and each kind to the workspace that opens it. A Rust test writes the same table to `ui/src/bindings/fileKinds.json`, so the drop overlay in the window and `open_files` (and later the CLI) always agree. GIFs open in the video workspace because the GIF tools work on frames over time; PDFs open with vector tools; `.vellum` projects open in the workspace of the crate that claimed the kind in their manifest (`AppServices::set_project_opener`, section 32), and in the image editor otherwise.
 
 The quick tools (`ui/src/workspaces/quickTools.ts`) list the kinds they accept, and `planDrop` in `ui/src/lib/routing.ts` turns files plus a target (the window, or one tool card) into what will happen: open in a workspace, open a tool, or a refusal with a reason. The overlay shows that plan while dragging; dropping performs the same plan.
 
@@ -887,7 +889,7 @@ The paint bucket uses the wand's area. Gradients come in all five kinds (linear,
 
 **Autosave and recovery** use the new state files (section 14): one binary file per raster, rewritten only when its stamp (raster identity plus tile revisions) changes, and a JSON manifest that is also what the window reads to draw the layers panel. A raster file is a small header and each tile deflated after PNG's sub filter, compressed in parallel.
 
-**The native `.vellum` file** is a zip with the same layout: `manifest.json`, `pixels/*.bin`, the colour profile and a thumbnail. Entries are stored, not compressed again. `PLAN.md` describes projects as folders; a single file is what people expect from Save (it can be picked in an open dialog, which on Windows and Linux cannot pick a folder as a file, and attached to an email), and unzipping one gives exactly the folder, which Vellum also opens. Saving writes to a temporary name and renames, so a failed save never damages the old file. Saving is a job.
+**The native `.vellum` file** (written and read by `vellum-core/src/bundle.rs` since step 8a) is a zip with the same layout: `manifest.json`, `pixels/*.bin`, the colour profile and a thumbnail. Entries are stored, not compressed again. `PLAN.md` describes projects as folders; a single file is what people expect from Save (it can be picked in an open dialog, which on Windows and Linux cannot pick a folder as a file, and attached to an email), and unzipping one gives exactly the folder, which Vellum also opens. Saving writes to a temporary name and renames, so a failed save never damages the old file. Saving is a job.
 
 **Opening** goes through `AppServices::set_opener`: the tab appears at once with the document marked as loading, and a background job decodes the file and swaps the finished document in with `DocumentManager::replace`, which starts its history afresh. Pictures open as one "Background" layer at 8 bits (vellum-media decodes to 8 bit for now); PSD and PSB files open with their layers (see Photoshop files below). `file.save` goes through `set_saver`: a `.vellum` document saves to its file, anything else asks where to save (`file.save_as`).
 
@@ -1388,3 +1390,128 @@ Found while trying every phase 7 tool in one sitting: Remove background and Sele
 - Select sky can take only part of a sky with a strong colour gradient (7d), which is what painting the mask is for.
 - Matching moves colour and brightness only, not the direction of the light or reflections in water.
 - The reader takes left to right Latin text. Handwriting and curved text read poorly, and very small print in a big photo needs a selection around it.
+
+## 32. Timeline model
+
+Crate: `crates/vellum-timeline`. Step 8a. The data model, every edit to it, and saving; no playback and no window yet.
+
+```
+ Project ── media: files, by path
+         └─ sequences ── settings: size, frame rate, sample rate, colour
+                      ├─ video tracks, bottom to top ─┐
+                      ├─ audio tracks                 ├─ clips, in order, never overlapping
+                      └─ markers                      └─ transitions, over the cuts
+ Clip ── start, duration      where it sits on the sequence
+      ├─ head                 what its own clock reads there
+      ├─ source, origin       a file, a sequence or nothing (adjustment layer), and where the clock reads zero
+      ├─ speed                a fraction, and backwards or not
+      ├─ params               position, opacity, volume ... each fixed or keyframed
+      └─ effects              render nodes with params of their own
+
+ time.rs, timecode.rs   exact time          commands/   every change, as a vellum-core command
+ keyframe.rs            animated values     check.rs    the rules, run after every command
+ model.rs, params.rs    the tree above      format.rs   .vellum files      service.rs   the app
+```
+
+### Time
+
+**A position is a whole number of ticks, 705,600,000 to the second.** The plan asked for rational time. This is rational time with one denominator for everything, chosen so that every frame edge and every sample is a whole number of ticks: 24, 25, 30, 48, 50, 60, 90, 100, 120, 144 and 240 frames a second, all of them slowed by 1000/1001 where that exists, and 8 to 192 kHz. (The unit is known: Facebook published it as the "flick" for this purpose.) Adding, subtracting and comparing are plain integer operations that never round.
+
+Why not a numerator and a denominator per value:
+
+- Denominators grow. Mixing a 29.97 sequence, 44.1 kHz sound and a clip stretched by 977/1201 multiplies them, and after a few such edits a 64 bit fraction overflows. Then you either round after all, at a moment nobody chose, or fail an edit.
+- The window has to do the same maths for snapping, dragging and hit testing. JavaScript has no fractions and only 53 exact bits, and comparing two fractions multiplies them. Ticks are ordinary numbers there, exact up to 147 days. `MAX_TIME` is 100 days so nothing gets near.
+- Ticks sort, hash and compare without thinking, in Rust, in JSON and in SQL.
+
+True fractions are kept where they belong: `FrameRate` (30000/1001), and `Ratio` for speeds.
+
+**Rounding happens in few places, always by the same rules** (the list is at the top of `time.rs`): the frame on screen is the one that started last (floor); an edit snaps to the nearest frame, half way going later; a clip is as many whole frames as fit in its source (floor); a range holds the samples whose instant lies in it (ceil at both ends). The last one is why sound needs no grid of its own: at 29.97 a frame is 1601.6 samples at 48 kHz, so cuts fall between samples, and this rule still hands every sample to exactly one clip.
+
+**Odd rates.** Files come at any rate (phones and screen recorders write things like 2983/100). Their frame times are worked out from the frame number each time and rounded to the nearest tick, so they are off by half a tick at most, never drift, and convert back to the same frame. A *sequence* may only have a rate that divides the tick, so that all its frames are equally long and moving a clip can never change its length. `FrameRate::nearest_exact` picks the rate for a sequence made from an odd file.
+
+**Drop frame timecode** is only a way to write a frame number (`timecode.rs`). Nothing is stored in it. Labels that drop frame leaves out are accepted when typed and mean the next real one.
+
+### A clip has a clock of its own
+
+`start` and `duration` place a clip on the sequence. `head` is what the clip's own clock (its *content time*) reads at `start`. The clock runs at the sequence's pace. Keyframes are on it, and `origin` is the moment of the source where it reads zero, so the source at content time `u` is `origin + u x speed`, or minus when it plays backwards.
+
+The point is that **trimming and splitting only touch `start`, `duration` and `head`**. The obvious model stores the in point and moves it by `trimmed x speed`, which is not a whole number of ticks at 137 percent. Rounding it shifts the rest of the clip by part of a tick, and where the exact position is a frame edge that shows the wrong frame, once per split. Storing it as a fraction brings the growing denominators back. With the clock, both halves of a split evaluate the same expression as before the split, so they show the same frames and the same keyframed values, bit for bit, and trimming away and back restores the clip exactly. Keyframes need no rewriting either.
+
+- **Source frames are always the right ones.** `source_time` rounds down to a tick (or to just before it when playing backwards, since the moment then belongs to the frame that ends there). Frame edges are whole ticks, so that never crosses one. A test compares it with the exact fractions a few ticks either side of every edge.
+- **Keyframes stay on the clip's time, not the source's.** They do not stretch when the speed changes, they work on a freeze frame and on things without a source, and a fade at the start of a clip stays there when the clip is slipped. Data that belongs to source frames, such as tracking in 9g, should be stored against `source_time` instead.
+- **Changing the speed** (`Clip::retime`) keeps the part of the source that is used, winds the clock back to zero and shifts the keyframes to match. It is the only operation that has to.
+- **Speed zero is a freeze frame**, not a special kind of clip.
+- **Speed ramps (9c)** should be another field on `Speed`. `source_time`, `source_span`, `content_limits` and `retime` are the only functions that know how speed works.
+
+### Tracks, transitions, links, nesting
+
+- **Clips on a track never overlap.** A transition does not overlap them either: it sits over the cut and says how much of it lies before and after. The outgoing clip plays on past its end and the incoming one starts early, using source the cut hides. This keeps "what is at this time" a binary search, and removing a transition gives back the plain cut. It needs spare source on both sides; a command that asks for more gets a shorter one, and is refused with an explanation when there is none.
+- **Transitions are settled after every edit** in one place (`Project::settle`): one whose clips no longer touch goes, one with too little left is shortened. No command has to think about them, except that splitting a clip hands its outgoing transition to the second half.
+- **Linked clips share a `LinkId`.** Commands take the linked ones along unless `alone` is set (Alt in the window). A split links the pieces after the cut to each other, so both halves of a shot keep their own sound.
+- **Everything goes over what is there.** Adding and moving clear their range first (`carve`), as Premiere's overwrite does. Insert and ripple are 9a's and can be built from `carve`, `lift` and moves. A command that would touch a locked track, also through a link, is refused rather than done by half.
+- **A nested sequence is a clip source**, live. It has a beginning but no end: it can get shorter while another sequence uses it, and shows nothing past its last clip. A sequence can never contain itself, at any depth.
+- **The frame rate of a sequence is fixed once there are clips on its video tracks.** Changing it would move every cut to the nearest new frame, and shots away from their sound. Nesting the sequence in a new one with the other rate converts it without touching a cut, and the message says so. Size, colour and sample rate can change at any time.
+- **Colour:** a sequence has a working space (linear by default, as section 24 decided for video) and an output space (Rec.709 by default). Input transforms per clip come in 10d.
+
+### Parameters and keyframes
+
+`Animated<V>` is a value that is fixed or follows keyframes, for any type that can be mixed (`Animatable`). Clips, effects and transitions hold `Animated<ParamValue>`, the render engine's own parameter type, so `values_at(params, content_time)` gives exactly what a node takes and the engine still never hears about time (section 24). Phase 12 can animate its own types, such as shape paths, by implementing one function.
+
+- **Only changed parameters are stored.** Ranges, defaults and names come from the `ParamSpec`s: the render node's for effects and transitions, `VIDEO_PARAMS` and `AUDIO_PARAMS` for what every clip has. The panel in 9b can build itself from them. An effect this version does not know (a plugin, a newer Vellum) keeps its settings and is skipped.
+- **The easing belongs to the segment after a keyframe**: linear, hold, or a cubic bezier on progress, like CSS. The handles' times are kept within the segment, so time never runs backwards; their values may overshoot. Easing progress rather than values is what lets one curve serve a number, a colour or a position. The price is that a segment between two equal values cannot bulge; add a keyframe in between.
+- Values with nothing between them (switches, choices, gradients with a different number of stops) hold until the next keyframe.
+- `ParamOwner` addresses anything with parameters by its own id. Tracks and sequences can join it when the mixer (11d) and the timeline grade (10a) need them.
+
+### Commands and undo
+
+About 35 commands under `timeline.*` (`commands/`). As in the image editor, an `Edit` holds what the user wanted and one wrapper does the rest: it keeps the project before and after, runs the edit, settles transitions, **checks every rule**, and puts the project back if anything failed. So no command can leave a project that breaks a rule, whatever parameters a macro or a plugin sends, and none of them has undo code.
+
+- **Snapshots are cheap because everything is shared.** Sequences, tracks and single clips sit behind `Arc`s. Changing one clip copies that clip and the list it is in. Playback (8b) should take a `Project::clone` through `DocumentManager::read` and work from that without holding the documents lock, and 8c can tell what an edit changed with `Arc::ptr_eq`.
+- **Ids come from one counter for the whole project**, are never reused, and replaying the same commands gives the same ids.
+- **Only sliders merge** (`timeline.param.set`, `timeline.keyframe.set`). Moving and trimming do not: a move clears what it lands on, so running a drag as fifty commands would eat every clip it passed. The window should draw a drag itself and send one command when it ends. `trim_room` tells it how far an edge can go.
+
+Measured with `cargo run --release -p vellum-timeline --example bench_edits`, 10,000 clips on ten tracks, each with an effect and two keyframes, in the usual 4 core container:
+
+| | median |
+|---|---|
+| Trim one clip | 2.4 ms |
+| Move a clip to another track | 3.0 ms |
+| Drag a slider, per command | 3.0 ms |
+| of which checking every rule | 1.4 ms |
+| Copy the project | under 1 µs |
+| State as JSON, for autosave and the window | 116 ms |
+| Save | 63 ms (21 MB) |
+| Open | 56 ms |
+
+### Files
+
+- **The container is shared now.** `vellum-core/src/bundle.rs` reads and writes `.vellum` zips and unzipped folders for every kind of project; the image editor's own code for that moved there with the same layout. Kinds of project are told apart by `kind` in the manifest. A crate claims its kind with `AppServices::set_project_opener`, and opening reads only as far as that field to choose.
+- **A timeline project is only a manifest** (`kind`, `format`, `project`). Media stays where it is, named by its full path and, in files, by its way from the project's folder, so a project that moves together with its media finds it again. What is missing keeps its path for relinking.
+- **`format` goes up only when an older Vellum would misread a file.** New fields need a serde default and nothing else. A newer format is refused with a message, a file that breaks a rule is refused with the rule.
+- **Edits made during a save stay unsaved.** `DocumentManager::begin_save` closes the current history step and returns it with the copy to write; `finish_save` marks that step as the saved one. The image editor still marks whatever is current when its save ends, so an edit made in that moment counts as saved; it should move to these.
+
+### Testing
+
+- Time: published frame lengths and drop frame labels, round trips for every rate at random positions and one tick either side, samples shared out exactly over random cuts at every pair of rates, ffprobe's rounded seconds landing on the right frame.
+- The clip clock against exact fractions; limits exactly as wide as the source.
+- Every command through a real history from its JSON record, with what it refuses.
+- Every rule with a project that breaks it.
+- Sixty runs of 150 random commands each: after every one the rules hold (checked twice, once by a separate check written with whole number fractions), a refusal leaves the project untouched, and undo, redo and jumps restore every state exactly.
+- The tests were tried against ten deliberate mistakes in the code, and all are caught.
+
+### Alternatives considered
+
+- *Frame numbers as positions*, as Resolve does. Simple, but sound could only be cut on frames, and nesting or mixing rates needs a second system.
+- *Premiere's tick* (254,016,000,000 a second). It covers more rates, but runs out of exact JavaScript numbers after ten hours.
+- *Floating point seconds.* 29.97 cannot be written exactly, and equal positions stop being equal after a few edits.
+- *Clips that overlap where a transition is*, as Final Cut's early versions did. Every lookup, trim and collision then has two answers.
+- *Undo by inverse commands.* Less memory for tiny edits, but a wrong inverse is a silent corruption, and carving, links and transitions make them hard to get right.
+- *Checking only what changed.* Not needed at the sizes measured, and a check that is told what to look at can be told wrong.
+
+### Known limits
+
+- Nothing in the window makes or shows a timeline yet. `TimelineService` is wired into the app, so projects autosave, recover, save and open, but a timeline document shows the placeholder view, whose notes box does not work on it, until 8b.
+- The window reads a document as one JSON value (`get_document`) after each change. With thousands of clips that is megabytes; 8e should send only what changed. Autosave makes the same value while it holds the documents lock, about a tenth of a second at 10,000 clips; writing the project as a state file (section 14) from a clone would take that out of the lock.
+- A media item has one length. A file whose sound outlasts its picture is as long as its picture.
+- `ffprobe`'s times come rounded to a microsecond. 8b's frame index should read time stamps as whole numbers in the file's own time base (`Time::from_base`) and find frames with them.
+- Left for the steps that need them, as fields with defaults: bins (8d), in and out points (8d, 8f), sync lock and track targeting (9a), track effects and mixer settings (11d).

@@ -17,6 +17,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::actions::{self, AppContext};
+use crate::bundle;
 use crate::command::{CommandError, CommandInfo, CommandRecord, CommandRegistry};
 use crate::documents::{DocumentInfo, DocumentManager, DocumentMeta, PlaceholderDocument};
 use crate::events::{Event, EventBus};
@@ -104,6 +105,8 @@ pub type Saver = Arc<dyn Fn(&str) -> Result<SaveOutcome, String> + Send + Sync>;
 struct Hooks {
     openers: RwLock<HashMap<Workspace, Opener>>,
     savers: RwLock<HashMap<&'static str, Saver>>,
+    /// by the kind in a project's manifest
+    projects: RwLock<HashMap<&'static str, Opener>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -254,6 +257,22 @@ impl AppServices {
         self.hooks.openers.write().insert(workspace, opener);
     }
 
+    /// `.vellum` files of this kind open through `opener`. kinds nobody asked for go to the
+    /// image workspace, which says what it cannot open.
+    pub fn set_project_opener(&self, kind: &'static str, opener: Opener) {
+        self.hooks.projects.write().insert(kind, opener);
+    }
+
+    fn opener(&self, path: &Path, kind: FileKind) -> Option<Opener> {
+        if kind == FileKind::Project
+            && let Some(found) = bundle::kind_of(path)
+            && let Some(opener) = self.hooks.projects.read().get(found.as_str())
+        {
+            return Some(opener.clone());
+        }
+        self.hooks.openers.read().get(&kind.workspace()).cloned()
+    }
+
     /// `file.save` on documents of this type calls `saver`
     pub fn set_saver(&self, doc_type: &'static str, saver: Saver) {
         self.hooks.savers.write().insert(doc_type, saver);
@@ -334,8 +353,7 @@ impl AppServices {
                 result.opened.push(existing.clone());
                 continue;
             }
-            let opener = self.hooks.openers.read().get(&kind.workspace()).cloned();
-            let opened = match opener {
+            let opened = match self.opener(path, kind) {
                 Some(open) => open(path, kind, window),
                 None => {
                     let mut meta = DocumentMeta::for_file(path.clone(), kind);

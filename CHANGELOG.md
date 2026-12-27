@@ -4,6 +4,19 @@ All notable changes to Vellum are listed here. Dates are in YYYY-MM-DD.
 
 ## Unreleased
 
+### Phase 8, step 8a: timeline data model (2026-12-27)
+
+Added
+
+- The model the video editor is built on: projects with media, sequences, any number of video and audio tracks, clips with speed and reverse, freeze frames, nested sequences, adjustment layers, transitions, effect stacks and markers. There is no window for it yet.
+- Exact time: positions are whole numbers that hold every frame of 23.976, 29.97 and the other usual rates and every audio sample exactly, with drop frame timecode.
+- Keyframes with linear, hold and bezier easing for any setting.
+- Every change is an undoable command, and timeline projects save to and open from `.vellum` files, autosave and come back after a crash.
+
+Changed
+
+- `.vellum` files open in the workspace that fits what they hold instead of always in the image editor.
+
 ### Phase 7, step 7f: colourise, portrait blur, replace sky and copy text (2026-12-27)
 
 Added

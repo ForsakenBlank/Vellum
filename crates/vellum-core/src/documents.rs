@@ -244,6 +244,7 @@ trait OpenDocument: Send {
     fn summary(&self) -> HistorySummary;
     fn view(&self) -> HistoryView;
     fn mark_saved(&mut self);
+    fn mark_saved_at(&mut self, node: NodeId);
     fn mark_unsaved(&mut self);
     fn is_dirty(&self) -> bool;
     fn set_limits(&mut self, limits: HistoryLimits);
@@ -297,6 +298,9 @@ impl<D: DocumentModel> OpenDocument for Open<D> {
     }
     fn mark_saved(&mut self) {
         self.history.mark_saved();
+    }
+    fn mark_saved_at(&mut self, node: NodeId) {
+        self.history.mark_saved_at(node);
     }
     fn mark_unsaved(&mut self) {
         self.history.mark_unsaved();
@@ -680,6 +684,32 @@ impl DocumentManager {
         })
     }
 
+    /// takes what a save needs, and the history step it belongs to. that step is closed, so
+    /// edits made while the save runs get steps of their own and stay unsaved.
+    pub fn begin_save<D: DocumentModel, R>(
+        &self,
+        id: &str,
+        f: impl FnOnce(&D) -> R,
+    ) -> Result<(R, NodeId), DocumentError> {
+        let mut inner = self.inner.lock();
+        let open = inner
+            .entry_mut(id)?
+            .doc
+            .as_any_mut()
+            .downcast_mut::<Open<D>>()
+            .ok_or(DocumentError::WrongType(D::TYPE))?;
+        open.history.seal();
+        Ok((f(&open.model), open.history.current()))
+    }
+
+    /// records that the document as it was at [`DocumentManager::begin_save`] is on disk
+    pub fn finish_save(&self, id: &str, step: NodeId) -> Result<(), DocumentError> {
+        self.with_doc(id, |doc| {
+            doc.mark_saved_at(step);
+            Ok(())
+        })
+    }
+
     /// shows a document in another window, at `index` among that window's tabs
     pub fn move_to_window(
         &self,
@@ -981,6 +1011,25 @@ mod tests {
 
     fn notes(text: &str) -> CommandRecord {
         CommandRecord::new(EditNotes::KIND, json!({ "notes": text }))
+    }
+
+    #[test]
+    fn edits_made_during_a_save_stay_unsaved() {
+        let (manager, _) = manager();
+        let id = open(&manager, "clip.mp4").id;
+        manager.execute(&id, &notes("one")).unwrap();
+        let (text, step) = manager
+            .begin_save(&id, |doc: &PlaceholderDocument| doc.notes.clone())
+            .unwrap();
+        assert_eq!(text, "one");
+        // typing would merge into the step being saved if it was not closed
+        manager.execute(&id, &notes("one two")).unwrap();
+        manager.finish_save(&id, step).unwrap();
+        assert!(manager.info(&id).unwrap().dirty);
+        manager.undo(&id).unwrap();
+        assert!(!manager.info(&id).unwrap().dirty);
+        let wrong = manager.begin_save(&id, |_: &crate::quick_tool::QuickToolDocument| ());
+        assert!(matches!(wrong, Err(DocumentError::WrongType(_))));
     }
 
     #[test]

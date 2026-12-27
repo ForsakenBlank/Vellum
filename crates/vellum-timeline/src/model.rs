@@ -489,6 +489,7 @@ pub struct Transition {
     pub before: Time,
     /// and after
     pub after: Time,
+    /// keyframes count from where the transition starts
     #[serde(default)]
     pub params: ParamSet,
 }

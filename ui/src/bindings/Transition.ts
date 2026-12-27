@@ -32,4 +32,8 @@ before: Time,
 /**
  * and after
  */
-after: Time, params: { [key in string]: Animated<ParamValue> }, };
+after: Time, 
+/**
+ * keyframes count from where the transition starts
+ */
+params: { [key in string]: Animated<ParamValue> }, };
